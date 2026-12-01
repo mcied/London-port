@@ -12,12 +12,18 @@ Start with SETUP.md, then open Unreal/GetawayPort/GetawayPort.uproject in Unreal
 
 The baseline, release and press samples completed the bounded PS2 interpreter checks. The held sample reached and returned from the original control routine. Its recorded RNG draw selected an actor-first route, and all 34 actor slots in that fixture were inactive, so no horizontal geometry query ran. A separate resident-route trace used the same cell 360 collision resource and rejected all nine planes before any polygon test. These are two recorded runs with different authored histories. The held-input clock, pose and persistent movement stages are still open.
 
+### Latest research checkpoint
+
+The resident query rejected all nine planes because the archived ray origin came from a leftover stack slot. The ray setup found a null object pointer at +0x88 and skipped initializing the vectors. An original publisher can fill that slot from the owning entity's +0xc0 or +0xb4 fields. Neither was populated in the archived fixture.
+
+The case-0 fallback lookup requests definition 254. A read-only archive audit matched that ID to a unique file-break record in `temp/gameobj.bin`. Both archived runs had an empty resource registry and skipped model construction. This identifies the on-disc record, but does not establish runtime registration, a properly initialized ray, or a world collision hit. See `source_mode0_ray_model_definition_254_v1.json` in the local research workbench.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
 
 1. Claim the clean-checkout smoke test in the shared issue and record the platform, engine version, exact commit and outcome. Use TESTING.md and report failures before changing defaults.
-2. For the next research note, trace the cell 360 plane-side inputs and distinguish recorded ray conventions from face orientation. Keep any local binary evidence in the research workbench.
+2. For the next research note, trace the definition 254 fields the original instance constructor reads, then look for retained evidence of original registry publication. Keep local binary evidence in the research workbench.
 3. For any inspection plugin task, start an issue with ownership and use an independently authored test fixture.
 
 Use the issue or PR for work in progress. Record the last pushed commit, what works, what failed and the next action before switching agents.
