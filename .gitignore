@@ -33,3 +33,6 @@
 /Unreal/GetawayPort/Plugins/GetawaySourceAttachments/*
 !/Unreal/GetawayPort/Plugins/GetawaySourceAttachments/GetawaySourceAttachments.uplugin
 !/Unreal/GetawayPort/Plugins/GetawaySourceAttachments/Source/
+!/AGENTS.md
+!/WORK_STATUS.md
+!/README.md
