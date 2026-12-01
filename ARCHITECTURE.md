@@ -20,3 +20,7 @@ The project descriptor and defaults are in `Unreal/GetawayPort/GetawayPort.uproj
 Asset names and stored results establish broad roles. Internal Blueprint graphs and full dependency closure were not inspected during this setup. Candidate code may differ from the main editor project.
 
 For an original Unreal project, the proposed GameFeel seam is an opt-in observer at input sampling, movement updates, vehicle physics steps, collision events, camera updates and animation transitions. Use synchronized monotonic timestamps, frame and substep IDs, explicit units, and a versioned capture schema. Record gameplay events where an implementation exists. No GameFeel dependency or format is currently verified. Reusable modules can stay independent of game-specific maps, art, narrative and tuning tables.
+
+## Shared checkout
+
+The shared descriptor explicitly enables the three inspection plugins. Their C++ source is preserved from the main local project. The editor starts on the installed engine's Entry map. Candidate-only modules and recovered content are available only in the original local workspace, so the shared branch is suitable for working on the inspection libraries with independent test content.

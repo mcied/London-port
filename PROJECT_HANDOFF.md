@@ -4,6 +4,6 @@ The existing workspace is a recovered-content inspection project with authored U
 
 The main project contains 17,606 asset packages and 193 maps, approximately 2.40 GiB combined. It indexes recovered street geometry, textures, character animation and audio. It also contains Unreal template assets and experimental Blueprints. The configured startup map is `/Game/Maps/MarkVehicleSourceAudioPreview`; the older project README describes an earlier startup map.
 
-The documentation repository deliberately contains no runnable Unreal project. References to local folders are relative to the existing research workspace. See [setup](SETUP.md), [architecture](ARCHITECTURE.md), [development status](DEVELOPMENT_STATUS.md), [decisions](DECISIONS.md), [testing](TESTING.md) and [collaboration](AI_COLLABORATION.md).
+The shared snapshot contains an Unreal project descriptor, sanitized defaults and three authored inspection plugins. It opens an engine map. References to recovered content and staged candidates describe the existing local workspace. See [setup](SETUP.md), [architecture](ARCHITECTURE.md), [development status](DEVELOPMENT_STATUS.md), [decisions](DECISIONS.md), [testing](TESTING.md) and [collaboration](AI_COLLABORATION.md).
 
 Suggested first issues are to review the provenance and sharing scope for eligible files, inventory Blueprint dependencies in the existing local editor, and record a reproducibility baseline for the existing prototypes. GameFeel remains a proposal. No Black Monday work is part of this handoff.

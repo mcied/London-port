@@ -1,4 +1,4 @@
-# This repository is a documentation-only collaboration baseline.
+# Allow only reviewed handoff files and Unreal project source.
 /*
 !/.gitignore
 !/.gitattributes
@@ -9,3 +9,27 @@
 !/AI_COLLABORATION.md
 !/DECISIONS.md
 !/TESTING.md
+
+!/Unreal/
+/Unreal/*
+!/Unreal/GetawayPort/
+/Unreal/GetawayPort/*
+!/Unreal/GetawayPort/GetawayPort.uproject
+!/Unreal/GetawayPort/Config/
+/Unreal/GetawayPort/Config/*
+!/Unreal/GetawayPort/Config/DefaultEngine.ini
+!/Unreal/GetawayPort/Config/DefaultGame.ini
+!/Unreal/GetawayPort/Plugins/
+/Unreal/GetawayPort/Plugins/*
+!/Unreal/GetawayPort/Plugins/GetawaySourceSkin/
+/Unreal/GetawayPort/Plugins/GetawaySourceSkin/*
+!/Unreal/GetawayPort/Plugins/GetawaySourceSkin/GetawaySourceSkin.uplugin
+!/Unreal/GetawayPort/Plugins/GetawaySourceSkin/Source/
+!/Unreal/GetawayPort/Plugins/GetawaySourceNormals/
+/Unreal/GetawayPort/Plugins/GetawaySourceNormals/*
+!/Unreal/GetawayPort/Plugins/GetawaySourceNormals/GetawaySourceNormals.uplugin
+!/Unreal/GetawayPort/Plugins/GetawaySourceNormals/Source/
+!/Unreal/GetawayPort/Plugins/GetawaySourceAttachments/
+/Unreal/GetawayPort/Plugins/GetawaySourceAttachments/*
+!/Unreal/GetawayPort/Plugins/GetawaySourceAttachments/GetawaySourceAttachments.uplugin
+!/Unreal/GetawayPort/Plugins/GetawaySourceAttachments/Source/
