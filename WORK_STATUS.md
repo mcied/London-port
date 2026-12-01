@@ -20,12 +20,14 @@ The case-0 fallback lookup requests definition 254. A read-only archive audit ma
 
 A bounded run of the original startup loader published definition 254 from the selected disc group. All six instance records resolved to exact model descriptors. The resulting part list traversed 2 then 0, and the original selector returned part 0 for key 0. The run used explicit filename, file delivery and heap backing adapters and stopped before temporary-list cleanup. Actor creation and a physical collision result are still open. See `source_mode0_definition_254_publish_v1.json` in the local research workbench.
 
+The original case-0 routine created the fallback instance and initialized its transform from the retained skeletal fixture. Separate bounded slices bound the fallback to the ray input slot and computed the mode-1 origin and direction. A differential replay passed those XYZ values to the original query bridge for resident cell 360. The computed vectors returned a different collision record from the archived-vector control. The two tested W values produced the same query status and record. The archived control reproduced the saved RAM hash and instruction trace. These runs used explicit boundaries between setup and query. The uninterrupted owner lifecycle and full held-input frame remain open. See `source_mode0_definition_254_resident_differential_v1.json` in the local workbench.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
 
 1. Claim the clean-checkout smoke test in the shared issue and record the platform, engine version, exact commit and outcome. Use TESTING.md and report failures before changing defaults.
-2. For the next research note, trace the case-0 factory after the registry match, then verify the owner fields that supply the ray origin. Keep local binary evidence in the research workbench.
+2. For the next research note, independently verify the winning cell record and its reported intersection. Then trace the full publisher and ray caller without substituting the bridge vectors. Keep local binary evidence in the research workbench.
 3. For any inspection plugin task, start an issue with ownership and use an independently authored test fixture.
 
 Use the issue or PR for work in progress. Record the last pushed commit, what works, what failed and the next action before switching agents.
