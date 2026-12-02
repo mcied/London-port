@@ -40,6 +40,8 @@ The original actor and animation list initializers formed seven self-linked head
 
 The ordinary-mode depth producer and descriptor selector now replay consecutively on the same RAM buffer. With an empty owner slot and authored camera vectors, the producer writes the transformed W component of the actor position with a 120-unit Y offset. Depths 100 and 1000 selected indices 1 and 2, negative depth was rejected, and depth 1 selected index 1. The descriptor table was also authored. The next check is to recover the startup-created camera state and descriptor table before replaying the outer frame callback. See `source_mode0_schedule_distance_v1_verification.json` in the local workbench.
 
+A bounded startup replay now publishes the camera context from an authored allocator result and copies the global camera pointer to the context field read by depth production. The original depth producer and descriptor selector then reproduced all four prior profiles on the same RAM. The camera vectors and descriptor table were still supplied by the fixture. The next check is to recover the camera vector writers and replay their output. See `source_mode0_camera_context_v1_verification.json` in the local workbench.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
