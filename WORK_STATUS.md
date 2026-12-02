@@ -28,6 +28,8 @@ The bounded held-input continuation now returns from the original clock, pose an
 
 The second bounded held pass started from the sealed first movement output with both held-button samples already at 1.0. The original pad decoder and control routine returned with phase 0 and preserved actor XYZ. Both active animation samples advanced from 1.5 to 2.0. Pose and movement returned at XYZ (13238.69921875, 2548.635498046875, -19144.884765625). The radius-40 sweep in cell 360 returned 0 and the protected bank was unchanged. The original pad and control calls also reproduced the archived control hashes. The second pass used separate calls with no guest-memory edits between stages. The next check is to establish a single original caller that owns the stage sequence and its input timing. See `source_second_held_epoch_v1_verification.json` in the local workbench.
 
+The original frame wrapper dispatches the player control slot before calling the animation and movement dispatcher. The sealed held fixtures lack the wrapper's active player owner and callback-list bindings. A seven-instruction test supplied one explicit fixture owner and reached the original control routine with the expected this and return addresses. The original owner publication and input callback ordering are the next checks. See `source_mode0_scheduler_parent_dispatch_v1.md` in the local workbench.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
