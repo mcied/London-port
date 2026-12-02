@@ -44,6 +44,8 @@ A bounded startup replay now publishes the camera context from an authored alloc
 
 The original camera compositor now produces the camera matrix consumed by the ordinary scheduler. Four bounded profiles used authored projections and a translated camera pose. Generated depths 88, 948, -88 and 1 selected indices 1, 2, no descriptor and 1 respectively, with no guest RAM edits between matrix composition and selection. The next check is to reproduce the original projection construction and caller before resolving the descriptor table. See `source_mode0_camera_vectors_v1_verification.json` in the local workbench.
 
+A follow-up replay starts at the original projection caller, copies the supplied camera pose, runs both original projection builders, and returns from the first matrix composition call. The four resulting depths (88, 1000, -88 and 1) produce the expected descriptor results. The pose, lens inputs and descriptor table were authored. See `source_mode0_camera_vectors_v2_verification.json` in the local workbench.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
