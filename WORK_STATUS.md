@@ -50,6 +50,8 @@ A bounded constructor replay now supplies the original startup camera pose to th
 
 The original startup caller and constructor prefix now supply lens fields to the bounded scheduler replay. The probe checks dimensions of 640 by 448, aspect ratio 4/3, near and far values of 4 and 100000, and focal length. Tangent and atan2 use explicit host adapters. Four profiles reproduce the prior depth and selection results. See `source_mode0_camera_vectors_v4_verification.json` in the local workbench.
 
+The original type-7 model resource branch now checks out a descriptor table and initializes four records. The original actor copy instructions inherit the table pointer, and the scheduler links descriptor index 2 from that table at supplied depth 1000. The run used private free lists and zero-length copy adapters. Next trace type-5 population and verify the table against a decoded model resource. See `source_mode0_descriptor_factory_v1_verification.json` in the local workbench.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
