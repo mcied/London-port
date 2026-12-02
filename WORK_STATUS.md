@@ -42,6 +42,8 @@ The ordinary-mode depth producer and descriptor selector now replay consecutivel
 
 A bounded startup replay now publishes the camera context from an authored allocator result and copies the global camera pointer to the context field read by depth production. The original depth producer and descriptor selector then reproduced all four prior profiles on the same RAM. The camera vectors and descriptor table were still supplied by the fixture. The next check is to recover the camera vector writers and replay their output. See `source_mode0_camera_context_v1_verification.json` in the local workbench.
 
+The original camera compositor now produces the camera matrix consumed by the ordinary scheduler. Four bounded profiles used authored projections and a translated camera pose. Generated depths 88, 948, -88 and 1 selected indices 1, 2, no descriptor and 1 respectively, with no guest RAM edits between matrix composition and selection. The next check is to reproduce the original projection construction and caller before resolving the descriptor table. See `source_mode0_camera_vectors_v1_verification.json` in the local workbench.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
