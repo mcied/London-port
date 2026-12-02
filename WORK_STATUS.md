@@ -48,6 +48,8 @@ A follow-up replay starts at the original projection caller, copies the supplied
 
 A bounded constructor replay now supplies the original startup camera pose to the projection caller. The camera sits at (0, 0, 1000) with its Z axis reversed. Four profiles confirmed depth equals 1000 minus actor Z and reproduced the expected descriptor selection. Camera pointer publication was exercised separately, and the replay still supplies precomputed lens fields and the descriptor table. See `source_mode0_camera_vectors_v3_verification.json` in the local workbench.
 
+The original startup caller and constructor prefix now supply lens fields to the bounded scheduler replay. The probe checks dimensions of 640 by 448, aspect ratio 4/3, near and far values of 4 and 100000, and focal length. Tangent and atan2 use explicit host adapters. Four profiles reproduce the prior depth and selection results. See `source_mode0_camera_vectors_v4_verification.json` in the local workbench.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
