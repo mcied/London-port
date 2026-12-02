@@ -46,6 +46,8 @@ The original camera compositor now produces the camera matrix consumed by the or
 
 A follow-up replay starts at the original projection caller, copies the supplied camera pose, runs both original projection builders, and returns from the first matrix composition call. The four resulting depths (88, 1000, -88 and 1) produce the expected descriptor results. The pose, lens inputs and descriptor table were authored. See `source_mode0_camera_vectors_v2_verification.json` in the local workbench.
 
+A bounded constructor replay now supplies the original startup camera pose to the projection caller. The camera sits at (0, 0, 1000) with its Z axis reversed. Four profiles confirmed depth equals 1000 minus actor Z and reproduced the expected descriptor selection. Camera pointer publication was exercised separately, and the replay still supplies precomputed lens fields and the descriptor table. See `source_mode0_camera_vectors_v3_verification.json` in the local workbench.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
