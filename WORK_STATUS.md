@@ -10,7 +10,7 @@ Start with SETUP.md, then open Unreal/GetawayPort/GetawayPort.uproject in Unreal
 
 ## Local research checkpoint
 
-The baseline, release and press samples completed the bounded PS2 interpreter checks. The held sample reached and returned from the original control routine. Its recorded RNG draw selected an actor-first route, and all 34 actor slots in that fixture were inactive, so no horizontal geometry query ran. A separate resident-route trace used the same cell 360 collision resource and rejected all nine planes before any polygon test. These are two recorded runs with different authored histories. The held-input clock, pose and persistent movement stages are still open.
+The baseline, release and press samples completed the bounded PS2 interpreter checks. The held sample reached and returned from the original control routine. Its recorded RNG draw selected an actor-first route, and all 34 actor slots in that fixture were inactive, so no horizontal geometry query ran. A separate resident-route trace used the same cell 360 collision resource and rejected all nine planes before any polygon test. These are two recorded runs with different authored histories. The initial held trace stopped before the clock, pose and persistent movement stages.
 
 ### Latest research checkpoint
 
@@ -23,6 +23,8 @@ A bounded run of the original startup loader published definition 254 from the s
 The original case-0 routine created the fallback instance and initialized its transform from the retained skeletal fixture. Separate bounded slices bound the fallback to the ray input slot and computed the mode-1 origin and direction. A differential replay passed those XYZ values to the original query bridge for resident cell 360. The computed vectors returned a different collision record from the archived-vector control. The two tested W values produced the same query status and record. The archived control reproduced the saved RAM hash and instruction trace. These runs used explicit boundaries between setup and query. The uninterrupted owner lifecycle and full held-input frame remain open. See `source_mode0_definition_254_resident_differential_v1.json` in the local workbench.
 
 The next replay supplied only the verified fallback transform and slot pointer at the ray owner lookup. The original caller prepared and passed its own vectors and again selected resident line segment 18. Independent XZ intersection math matched the reported float32 parameter for that segment. A separate run completed all four original slot refreshes and the full publisher with explicit inactive model descriptors. The original model factory still needs to establish those descriptors before the caller fixture can be removed.
+
+The bounded held-input continuation now returns from the original clock, pose and movement entry points in order from the saved Parent RAM. The two active animation samples advance from 1.0 to 1.5. Pose writes XYZ, and movement applies a Y-only position command. The equivalent press controls reproduce their archived RAM hashes. This uses the existing controller, actor and world fixtures and calls the original entry points separately. The next motion task is an independent check of the displacement and a second held epoch from the sealed output.
 
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
