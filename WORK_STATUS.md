@@ -30,6 +30,8 @@ The second bounded held pass started from the sealed first movement output with 
 
 The original frame wrapper dispatches the player control slot before calling the animation and movement dispatcher. The sealed held fixtures lack the wrapper's active player owner and callback-list bindings. A seven-instruction test supplied one explicit fixture owner and reached the original control routine with the expected this and return addresses. The original owner publication and input callback ordering are the next checks. See `source_mode0_scheduler_parent_dispatch_v1.md` in the local workbench.
 
+The outer loop calls the controller iterator before dispatching the active frame callback. The original controller table can select the input wrapper, and a five-instruction replay with one explicit table binding reached that wrapper without RAM changes. The sealed fixture lacks the original controller-list and active frame-callback bindings. The next check is to identify the original writer that attaches the controller to its registered list entry. See `source_mode0_outer_input_dispatch_v1.md` in the local workbench.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
