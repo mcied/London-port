@@ -54,6 +54,8 @@ The original type-7 model resource branch now checks out a descriptor table and 
 
 Nine decoded model link records matched their original resource bytes and reached their expected handler entries through the original parser and jump table. The bounded replay checks the descriptor and operation indices, bone field, and both name arguments at dispatch. The table pointer and string-length call were supplied by the fixture. The next check is handler execution with resolved resource pointers. See `source_mode0_descriptor_links_v1_verification.json` in the local workbench.
 
+Three original operation-0 link records now pass through the original registration handler. The probe checks the resulting descriptor count, type and resource pointer slots, and both reference count increments. Name lookup uses explicit fixture adapters. Next exercise the original registry traversals and the remaining link handlers. See `source_mode0_descriptor_links_v2_verification.json` in the local workbench.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
