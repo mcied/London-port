@@ -60,6 +60,8 @@ A joined replay now initializes four descriptors using the original allocator an
 
 The operation-1 descriptor handler now returns in two bounded replays using original model link records and authored mesh payloads. Both runs verify the selected joint word and all 16 transform values. Operations 2 and 3 reach their original rotation-builder call with the expected joint word. A follow-up replays both through the original rotation helper to their final stores. All nine byte-verified link records return, and the six matrices for operations 1–3 match independent expectations across all 16 values. Mesh payloads and pose arrays are authored fixtures. Next connect loader-produced mesh state and pass the populated table through the outer frame scheduler. See `source_mode0_descriptor_links_v7_verification.json` in the local workbench. See `source_mode0_descriptor_links_v6_verification.json` in the local workbench.
 
+The original hierarchy graph linker, parent-table builder, local-pose prefix and both mesh constructors now replay for all nine player hierarchy entries. The probe checks all 117 parent slots and scaled local matrices against the decoded hierarchy and original resource bytes. The hierarchy allocation and registry are supplied. World composition and inverse bind are outside this replay. Next feed the constructed meshes into descriptor registration. See `source_mode0_mesh_constructor_v1_verification.json` in the local workbench.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
