@@ -62,6 +62,8 @@ The operation-1 descriptor handler now returns in two bounded replays using orig
 
 The original hierarchy graph linker, parent-table builder, local-pose prefix and both mesh constructors now replay for all nine player hierarchy entries. The probe checks all 117 parent slots and scaled local matrices against the decoded hierarchy and original resource bytes. The hierarchy allocation and registry are supplied. World composition and inverse bind are outside this replay. Next feed the constructed meshes into descriptor registration. See `source_mode0_mesh_constructor_v1_verification.json` in the local workbench.
 
+The source-backed mesh constructors and descriptor handlers now run in one bounded replay. All nine model links use the original constructor outputs, and all six transform matrices match an independent calculation from resource bytes. The probe supplies allocator and registry nodes and render-node objects. Next pass the populated table through the actor scheduler. See `source_mode0_descriptor_links_v8_verification.json` in the local workbench.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
