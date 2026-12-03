@@ -58,6 +58,8 @@ Three original operation-0 link records now pass through the original registrati
 
 A joined replay now initializes four descriptors using the original allocator and registers three original model links in that same table. Registry fixtures supply the model resources for each record. A follow-up registers all nine byte-verified resource records through operations 0–3 on that table. It verifies type and resource slots, reference increments and operation-specific bone fields. Operations 1–3 stop before post-registration transforms. The next step is to replay those transforms and exercise the table through the outer frame. See `source_mode0_descriptor_links_v5_verification.json` in the local workbench. See `source_mode0_descriptor_links_v4_verification.json` in the local workbench.
 
+The operation-1 descriptor handler now returns in two bounded replays using original model link records and authored mesh payloads. Both runs verify the selected joint word and all 16 transform values. Operations 2 and 3 reach their original rotation-builder call with the expected joint word. Next verify their final transform stores. See `source_mode0_descriptor_links_v6_verification.json` in the local workbench.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
