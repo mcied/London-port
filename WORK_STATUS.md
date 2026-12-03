@@ -64,6 +64,8 @@ The original hierarchy graph linker, parent-table builder, local-pose prefix and
 
 The source-backed mesh constructors and descriptor handlers now run in one bounded replay. All nine model links use the original constructor outputs, and all six transform matrices match an independent calculation from resource bytes. The probe supplies allocator and registry nodes and render-node objects. Next pass the populated table through the actor scheduler. See `source_mode0_descriptor_links_v8_verification.json` in the local workbench.
 
+A bounded replay from the outer callback's original dispatcher call now visits and sorts two resident entries through the original depth and comparator routines. It then links descriptor index 1 from the populated table and reaches attachment entry. The camera, resident entries, and list heads are fixtures. The attachment body and remainder of the outer frame are pending. See `source_mode0_descriptor_links_v10_verification.json` in the local workbench.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
