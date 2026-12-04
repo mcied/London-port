@@ -76,6 +76,8 @@ Two consecutive loop slices also run on the same guest RAM, preserving the first
 
 The bounded mode0 trace now returns from the original primary camera visibility call after 153,869 guest instructions. The original portal traversal publishes resident cells 360 and 361. It reaches cell 362 through a second portal, where the fixture has no resident resource. The actor position and collision result match the preceding checkpoint. The camera and render-queue backing are authored. Auxiliary visibility, render submission, and frame acknowledgement remain open.
 
+The original auxiliary visibility call returns an empty list under the inactive-region fixture. The primary presentation consumer then resolves cell 360 and returns from the first original render-list insertion after 154,438 guest instructions. The new node carries the resident drawable and its payload. Original instructions initialized the list and node pool using authored owner storage and allocator backing. The next branch processes the cell's object list. Remaining submissions and frame acknowledgement are open.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
