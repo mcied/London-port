@@ -86,6 +86,8 @@ The original auxiliary render notifier returns to its draw caller, and the origi
 
 The original auxiliary draw constructor initializes the 128-by-128 environment-map target and owns two render passes. In the continued replay the first original virtual call dispatches the opaque pass, which opens its packet contexts and emits a 752-byte setup packet. Independent checks match all six VIF uploads to their source bytes, verify the GS register payloads and primitive tags, and confirm the final DMA call tag. The constructor and packet pools use test-supplied memory at the continuation boundary. The pass adapter, second pass, and native display output remain open.
 
+The original auxiliary draw caller now returns from both opaque and semi-transparent passes. Their setup packets are published in render ring slots 1 and 2 with verified source uploads and distinct packet addresses. The original adapters encountered empty geometry lists in this fixture. Kernel notification replies are modeled, and the two jobs remain queued. The environment-map transfer is the next caller operation.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
