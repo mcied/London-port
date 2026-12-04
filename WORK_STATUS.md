@@ -84,6 +84,8 @@ The original presentation callback now returns after configuring the player ligh
 
 The original auxiliary render notifier returns to its draw caller, and the original worker dequeues slot 0 and dispatches its recorded callback. In the replay the worker writes GIF mode 4, VIF1 QWC 0, TADR 0x93C000, and CHCR 0x145, then advances the consumer index to match the producer. PS2 kernel replies and the starting graphics interrupt are supplied by the test. Native DMA completion, the rest of the draw producer, and displayed output remain open.
 
+The original auxiliary draw constructor initializes the 128-by-128 environment-map target and owns two render passes. In the continued replay the first original virtual call dispatches the opaque pass, which opens its packet contexts and emits a 752-byte setup packet. Independent checks match all six VIF uploads to their source bytes, verify the GS register payloads and primitive tags, and confirm the final DMA call tag. The constructor and packet pools use test-supplied memory at the continuation boundary. The pass adapter, second pass, and native display output remain open.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
