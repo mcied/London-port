@@ -74,6 +74,8 @@ The original active frame callback now runs from entry to return without a seam 
 
 Two consecutive loop slices also run on the same guest RAM, preserving the first callback's actor position, collision component and animation state for the second. Neutral stays in phase 0. Full right advances from phase 0 to phase 2 through the original hysteresis and commits a different second-frame actor position. Both inputs encounter the same original world object, and the retained world bank is byte-identical. Local receipts are source_mode0_wrapper_loop_tick_v48_verification.json and source_mode0_wrapper_persistent_loop_v50_verification.json. The scene, hardware replies, preceding clock input and reserve memory are fixtures. The next check independently verifies the second-frame contacts and then traces the remaining loop work.
 
+The bounded mode0 trace now returns from the original primary camera visibility call after 153,869 guest instructions. The original portal traversal publishes resident cells 360 and 361. It reaches cell 362 through a second portal, where the fixture has no resident resource. The actor position and collision result match the preceding checkpoint. The camera and render-queue backing are authored. Auxiliary visibility, render submission, and frame acknowledgement remain open.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
