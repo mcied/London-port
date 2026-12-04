@@ -78,6 +78,8 @@ The bounded mode0 trace now returns from the original primary camera visibility 
 
 The original auxiliary visibility call returns an empty list under the inactive-region fixture. The primary presentation consumer then resolves cell 360 and returns from the first original render-list insertion after 154,438 guest instructions. The new node carries the resident drawable and its payload. Original instructions initialized the list and node pool using authored owner storage and allocator backing. The next branch processes the cell's object list. Remaining submissions and frame acknowledgement are open.
 
+The original primary presentation consumer queues both visible cell drawables and ten attached objects, then returns after scanning 34 inactive vehicle slots and the empty dynamic lists in this fixture. The next original presentation call reaches player light configuration after 158,740 guest instructions. The original startup leases both light channels and the active player model appears in the first light queue. Camera and allocator backing are test fixtures. Light configuration, render submission, and frame acknowledgement remain open.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
