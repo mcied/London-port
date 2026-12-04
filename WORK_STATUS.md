@@ -70,6 +70,10 @@ The bounded mode0 dispatcher now returns to its original call site after both ac
 
 The dispatcher return replay takes 91,221 guest instructions and restores the entry stack pointer. The far entity starts in state zero with a separately initialized collision component. The actor placement, prior component position, allocated backing, camera and empty secondary callback list are fixtures. The full outer frame, live input timing and Unreal behavior still need verification. Local receipts are source_mode0_wrapper_instance_controls_v42_verification.json and source_mode0_wrapper_far_position_v43_verification.json. The next bounded check is to include the outer caller's post-dispatch stage and then join its original PlayerCharacter Parent call.
 
+The original active frame callback now runs from entry to return without a seam inside the callback. A joined loop slice uses the original registered controller and callback publication to take an authored analog hardware reply through PlayerCharacter Parent and both movement callbacks. With one and two supplied 60 Hz ticks, the original scheduler selects animation steps 1 and 2, and the position command changes accordingly.
+
+Two consecutive loop slices also run on the same guest RAM, preserving the first callback's actor position, collision component and animation state for the second. Neutral stays in phase 0. Full right advances from phase 0 to phase 2 through the original hysteresis and commits a different second-frame actor position. Both inputs encounter the same original world object, and the retained world bank is byte-identical. Local receipts are source_mode0_wrapper_loop_tick_v48_verification.json and source_mode0_wrapper_persistent_loop_v50_verification.json. The scene, hardware replies, preceding clock input and reserve memory are fixtures. The next check independently verifies the second-frame contacts and then traces the remaining loop work.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
