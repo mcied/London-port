@@ -82,6 +82,8 @@ The original primary presentation consumer queues both visible cell drawables an
 
 The original presentation callback now returns after configuring the player light and building its 15-entry draw list. The light strength in this fixture is zero. The outer camera routine identifies cell 361 as newly visible. The extended trace reaches 162,285 guest instructions and verifies auxiliary framebuffer setup, packet header writes, and publication of a render job targeting the original worker. The trace stops before cache flush and semaphore signaling. Camera and allocation backing are supplied by the test. Worker execution, DMA completion, and displayed output remain open.
 
+The original auxiliary render notifier returns to its draw caller, and the original worker dequeues slot 0 and dispatches its recorded callback. In the replay the worker writes GIF mode 4, VIF1 QWC 0, TADR 0x93C000, and CHCR 0x145, then advances the consumer index to match the producer. PS2 kernel replies and the starting graphics interrupt are supplied by the test. Native DMA completion, the rest of the draw producer, and displayed output remain open.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
