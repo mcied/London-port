@@ -80,6 +80,8 @@ The original auxiliary visibility call returns an empty list under the inactive-
 
 The original primary presentation consumer queues both visible cell drawables and ten attached objects, then returns after scanning 34 inactive vehicle slots and the empty dynamic lists in this fixture. The next original presentation call reaches player light configuration after 158,740 guest instructions. The original startup leases both light channels and the active player model appears in the first light queue. Camera and allocator backing are test fixtures. Light configuration, render submission, and frame acknowledgement remain open.
 
+The original presentation callback now returns after configuring the player light and building its 15-entry draw list. The light strength in this fixture is zero. The outer camera routine identifies cell 361 as newly visible. The extended trace reaches 162,285 guest instructions and verifies auxiliary framebuffer setup, packet header writes, and publication of a render job targeting the original worker. The trace stops before cache flush and semaphore signaling. Camera and allocation backing are supplied by the test. Worker execution, DMA completion, and displayed output remain open.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
