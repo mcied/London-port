@@ -36,3 +36,6 @@
 !/AGENTS.md
 !/WORK_STATUS.md
 !/README.md
+!/WORLD_STREAMING_HANDOFF.md
+!/prepare_streaming_inputs.py
+!/streaming_inputs.json

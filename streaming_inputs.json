@@ -1,0 +1,23 @@
+{
+  "disc": "SCUS-97133 USA, 2048-byte ISO sectors",
+  "inputs": [
+    {
+      "file": "SCUS_971.33",
+      "offset": 571392,
+      "size": 3101036,
+      "sha256": "edd1a6b6472edca3b481eb17683ecf81aaac29c7248ab3b91b24389392e46afb"
+    },
+    {
+      "file": "cell_360.bin",
+      "offset": 2078560496,
+      "size": 32560,
+      "sha256": "86d7467db5881650ea6a39ed6ab49047a26f901e030611503ff7512c71614752"
+    },
+    {
+      "file": "cell_361.bin",
+      "offset": 2078531584,
+      "size": 28912,
+      "sha256": "72bc52002f0ee9f4c8908551c3f8961ad3cab0fc99e5aa120d794d11c83aaa92"
+    }
+  ]
+}
