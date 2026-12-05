@@ -857,6 +857,50 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         assert word(actor + 0xE8) == 0xFFFFFFFF
                     assert word(actor + 0x860) == word(actor + 0x864) == count - int(accepted)
             put(sp=STACK)
+            # Four independent callers test movement on a temporary tracker
+            # copied from actor+0x1cc's embedded tracker, then set both actor IDs.
+            attachment = 0xC9B000
+            write(attachment + 0x30 + 0x24, 0x3C8DE8)
+            write(actor + 0x1CC, attachment)
+            start = tuple(c + 4*n for c, n in zip(center, unit))
+            end = tuple(c - 4*n for c, n in zip(center, unit))
+            cpu.mem_write(points, struct.pack("<4f", *start, 1))
+            cpu.mem_write(points + 16, struct.pack("<4f", *end, 1))
+            call(0x1C1FB8, a0=attachment + 0x30, a1=points, a2=360)
+            for pc, stop_pc, registers, goal_offset in (
+                (0x16D1A8, 0x16D200, dict(s0=STACK+0x50, s1=STACK+0x40, s3=actor, s5=points), 0x40),
+                (0x16F2B8, 0x16F310, dict(s1=STACK+0x20, s4=actor), 0),
+                (0x1707EC, 0x170844, dict(s1=STACK+0x10, s2=actor), 0),
+                (0x18A43C, 0x18A480, dict(s0=STACK+0x10, s2=actor), 0),
+            ):
+                for available in (True, False):
+                    slot_addr = ARRAY + 361*4
+                    neighbor = word(slot_addr)
+                    if not available:
+                        write(slot_addr, 0)
+                    # Three callers add 75 to the supplied ground position.
+                    y = end[1] if pc == 0x18A43C else end[1] - 75
+                    cpu.mem_write(STACK + goal_offset, struct.pack("<4f", end[0], y, end[2], 1))
+                    run(pc, stop_pc, sp=STACK, **registers)
+                    selected = 361 if available else 0
+                    assert word(actor + 0xE8) == word(actor + 0xEC) == selected
+                    assert word(tracker + 0x20) == selected and word(attachment + 0x50) == 360
+                    write(slot_addr, neighbor)
+            # A different caller leaves the primary ID at its source. The
+            # secondary ID reflects a successful move or falls back to primary.
+            write(actor + 0x1CC, 0)
+            call(0x1C1FB8, a0=tracker, a1=points, a2=360)
+            cpu.mem_write(actor + 0x350, struct.pack("<f", end[0]))
+            for available in (True, False):
+                neighbor = word(ARRAY + 361*4)
+                if not available:
+                    write(ARRAY + 361*4, 0)
+                write(STACK + 0xEC, points + 16)
+                run(0x168474, 0x1684E4, fp=actor, sp=STACK)
+                assert word(actor + 0xE8) == word(tracker + 0x20) == 360
+                assert word(actor + 0xEC) == (361 if available else 360)
+                write(ARRAY + 361*4, neighbor)
+            put(sp=STACK)
             def replay_spawn(ident):
                 origin_y = xyz(owner + 0xB0)[1]
                 actor_y, subject_y = (struct.unpack("<f", struct.pack("<f", origin_y + height))[0]
