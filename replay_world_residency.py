@@ -616,6 +616,48 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             assert string(event + 0x14) == b"cam"
             call(0x2A3E10, a0=0x139E50, a1=subject)
             assert get("v0") == event
+            # Follow the second registered callback through priority insertion,
+            # input dispatch, and removal of the camera during a registry pass.
+            event_ram = bytes(cpu.mem_read(0x100000, 0xD00000))
+            event_regs, event_lanes = cpu.context_save(), high_lanes.copy()
+            pause = word(0x3E51C4)
+            next_free = word(pause)
+            for _ in range(2):
+                run(0x297C74, 0x297CAC, s0=0x2A0000)
+                assert word(event_head) == pause and word(pause) == event
+                assert word(event + 4) == pause and word(0x3E51C4) == next_free
+                assert word(pause + 8) == 0 and word(pause + 0x10) == 0x29A9B0
+                assert string(pause + 0x14) == b"pause"
+            pad = 0xC9F000
+            write(context + 4, pad)
+            write(0x3AB254, 0x29A4F0)
+            write(0x3AB1C8, 0)
+            write(0x3AB260, 0)
+            write(0x3A5ED0, 0)
+            write(0x3AAE50, 0)
+            write(0x3AAE38, 0)
+            write(0x397C0C, 0)
+            write(0x3AE340, 0)
+            write(subject, 0)
+            write(pad + 0xC, 0x800)
+            for tick in range(1, 11):
+                run(0x29A4C8, 0x29A9B0, a0=0, ra=RETURN)
+                assert get("a0") == pause
+                run(0x29A9B0, 0x139E50)
+                assert get("a0") == event
+                assert word(0x3AB1C8) == (tick if tick < 10 else 0)
+                assert word(0x3AB260) == (0 if tick < 10 else context)
+                run(0x139E50, RETURN)
+            assert word(0x3AB258) == 0x29A808 and word(0x3AB254) == 0
+            write(0x3AE340, 1)
+            call(0x29A4C8, a0=0)
+            assert word(event_head) == pause and word(pause) == 0
+            assert word(0x3E51C4) == event and word(event) == next_free
+            call(0x2A3E10, a0=0x139E50, a1=subject)
+            assert get("v0") == 0
+            cpu.mem_write(0x100000, event_ram)
+            cpu.context_restore(event_regs)
+            high_lanes[:] = event_lanes
             write(0x3AE340, 0)
             run(0x29A4C8, 0x139140, a0=0, ra=RETURN)
             assert get("a0") == subject
