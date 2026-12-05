@@ -21,7 +21,7 @@ STACK, RETURN = 0xD01000, 0xD02000
 PACK = 1904394240
 
 
-def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, full_group=False):
+def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, full_group=False, scene=False):
     cold_pair = cold_pair or full_group
     manifest = json.loads(Path(__file__).with_name("streaming_inputs.json").read_text())
     blobs = {}
@@ -87,10 +87,19 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
     section_header = struct.unpack_from("<I", elf, 0x20)[0]
     text_offset, text_size = struct.unpack_from("<II", elf, section_header + 40 + 16)
     text = bytearray(elf[text_offset : text_offset + text_size])
+    stack_wide = {}
+    wide_ops = {}
+    high_lanes = [0] * 32
     for pos in range(0, len(text) - 3, 4):
         ins = struct.unpack_from("<I", text, pos)[0]
         opcode = ins >> 26
-        if opcode in (0x1E, 0x1F) and (ins >> 21) & 31 == 29:
+        is_unpack = opcode == 0x1C and (ins & 63) == 8 and ((ins >> 6) & 31) in (0x12, 0x16)
+        if scene and ((opcode in (0x1E, 0x1F) and ((ins >> 21) & 31) != 29) or is_unpack):
+            wide_ops[0x100000 + pos] = ins
+            struct.pack_into("<I", text, pos, 0)
+        elif opcode in (0x1E, 0x1F) and (ins >> 21) & 31 == 29:
+            if scene:
+                stack_wide[0x100000 + pos] = ins
             struct.pack_into(
                 "<I",
                 text,
@@ -143,13 +152,52 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
     first_cell_model_counts = []
     allocated = []
     publications = []
+    transform_copies = 0
+    identity = struct.pack("<16f", *(float(i % 5 == 0) for i in range(16)))
 
     def hook(uc, pc, _size, _):
-        nonlocal pool_backing
+        nonlocal pool_backing, transform_copies
         if pc == stop:
             uc.emu_stop()
             return
         visited.add(pc)
+        if pc in stack_wide:
+            # Unicorn handles the lower 64 bits and the branch delay slot.
+            ins = stack_wide[pc]
+            target = (ins >> 16) & 31
+            offset = (ins & 65535) - ((ins & 32768) << 1)
+            high_addr = ((get("sp") + offset) & ~15) + 8
+            if ins >> 26 == 0x1F:
+                uc.mem_write(high_addr, struct.pack("<Q", high_lanes[target]))
+            elif target:
+                high_lanes[target] = int.from_bytes(uc.mem_read(high_addr, 8), "little")
+        if pc in wide_ops:
+            ins = wide_ops[pc]
+            rs, rt, rd = (ins >> 21) & 31, (ins >> 16) & 31, (ins >> 11) & 31
+            lhs = uc.reg_read(reg.UC_MIPS_REG_0 + rs)
+            rhs = uc.reg_read(reg.UC_MIPS_REG_0 + rt)
+            op = ins >> 26
+            if op in (0x1E, 0x1F):
+                displacement = (ins & 65535) - ((ins & 32768) << 1)
+                addr = (lhs + displacement) & 0xFFFFFFF0
+                if op == 0x1E:
+                    low, high = struct.unpack("<QQ", uc.mem_read(addr, 16))
+                    if rt:
+                        uc.reg_write(reg.UC_MIPS_REG_0 + rt, low)
+                        high_lanes[rt] = high
+                else:
+                    uc.mem_write(addr, struct.pack("<QQ", rhs, high_lanes[rt]))
+            else:
+                width = 2 if ((ins >> 6) & 31) == 0x16 else 4
+                values = bytearray()
+                for pos in range(0, 8, width):
+                    for src in (rhs, lhs):
+                        values.extend(src.to_bytes(8, "little")[pos:pos + width])
+                if rd:
+                    low, high = struct.unpack("<QQ", values)
+                    uc.reg_write(reg.UC_MIPS_REG_0 + rd, low)
+                    high_lanes[rd] = high
+            return
         # EE quadword saves/restores: only low 32-bit scalar register lanes are live here.
         if pc == 0x312688:
             assert string(get("a1")) == b"bigfiles\\%d.big"
@@ -220,12 +268,21 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             put(v0=get("a0"), pc=get("ra"))
         elif pc == 0x312AD8:  # equality is all this caller uses
             put(v0=int(string(get("a0")) != string(get("a1"))), pc=get("ra"))
+        elif pc == 0x1FED28 and scene:
+            if get("ra") == 0x205B90:
+                record = get("s1")
+                obj = get("a0")
+                offset = record - BUFFER + 0x20
+                assert bytes(uc.mem_read(obj + 0x20, 64)) == transfer[offset:offset+64]
+                assert bytes(uc.mem_read(record + 0x20, 64)) == identity
+                transform_copies += 1
+            put(pc=get("ra"))  # vector transform boundary
         elif pc == 0x2702AC:
             obj = get("s0")
             ident = word(obj)
             assert word(ARRAY + ident * 4) == obj
             publications.append(ident)
-        elif pc == 0x2059A0:  # higher-level scene object construction
+        elif pc == 0x2059A0 and not scene:  # higher-level scene object construction
             put(pc=get("ra"))
 
     cpu.hook_add(UC_HOOK_CODE, hook)
@@ -362,7 +419,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
         write(0x3A3538, 0x850000)
         run(0x2701E8, 0x270330, s1=SLOT, s6=1)
         assert instance_counts == [36, 55] and first_cell_model_counts == [36, 16]
-        assert word(0x3F1748 + 0xC) == 0
+        assert scene or word(0x3F1748 + 0xC) == 0
         assert publications == [361, 360]
         assert word(SLOT + 0x14) == BUFFER + len(c361) + len(c360)
         assert word(SLOT + 0x18) == size - len(c361) - len(c360)
@@ -413,13 +470,39 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                 call(0x206688, a0=ident)
                 assert get("v0") != 0 and word(get("v0")) == ident
             print("Full group: 23 resident cells, 953 instance links, state 9 after 12 updates")
-        call(0x275B20, a0=BUFFER)
-        assert all(word(entry) == 0 for entry in first_images)
-        assert all(word(entry) != 0 for entry in second_images)
-        call(0x275B20, a0=BUFFER + len(c361))
-        assert all(word(entry) == 0 for entry in second_images)
-        print("Image registration and cleanup: 21 entries in cell 361 and 22 in cell 360")
-        print("Cold group 1 published 361 then 360 in one update; reciprocal portal links verified")
+        if scene and full_group:
+            call(0x1DDD00, a0=0x370D60)
+            write(0x3AED5C, 0xC90000)
+            assert transform_copies == 96
+            first_obj = word(ARRAY + 4 * expected[0])
+            handle = word(first_obj + 8)
+            assert word(handle + 0x84) == handle + 0x80
+            write(handle + 0x84, 0)
+            call(0x2703E8, a0=SLOT)
+            assert get("v0") == 0 and word(SLOT + 4) == 0xFFFFFFFF
+            assert all(word(ARRAY + ident * 4) == 0 for ident in expected)
+            assert all(word(entry) != 0 for entry in first_images + second_images)
+            current = word(0x3A4360)
+            queued = []
+            while current:
+                assert len(queued) < len(expected)
+                queued.append(word(current + 0x18))
+                current = word(current + 0x10)
+            assert set(queued) == set(expected) and len(queued) == len(expected)
+            write(handle + 0x84, handle + 0x80)
+            call(0x2703E8, a0=SLOT)
+            assert get("v0") == 1 and word(SLOT + 4) == 0 and word(SLOT) == 0
+            assert word(0x3A4360) == 0 and word(0x3A4364) == 0
+            assert all(word(entry) == 0 for entry in first_images + second_images)
+            print("Retired", len(queued), "cells after releasing the blocked scene handle;", transform_copies, "instance matrix copies")
+        else:
+            call(0x275B20, a0=BUFFER)
+            assert all(word(entry) == 0 for entry in first_images)
+            assert all(word(entry) != 0 for entry in second_images)
+            call(0x275B20, a0=BUFFER + len(c361))
+            assert all(word(entry) == 0 for entry in second_images)
+            print("Image registration and cleanup: 21 entries in cell 361 and 22 in cell 360")
+            print("Cold group 1 published 361 then 360 in one update; reciprocal portal links verified")
     else:
         # Stop upon entering post-publication helper, after the JAL delay-slot store.
         run(0x2701E8, 0x1F64D0, s1=SLOT, s6=1)
@@ -461,5 +544,6 @@ if __name__ == "__main__":
     ap.add_argument("--cold-pair", action="store_true", help="start both cells absent and execute one two-cell publication update")
     ap.add_argument("--pfs-iop", action="store_true", help="execute PFS.IRX and bridge CD and SIF hardware calls")
     ap.add_argument("--full-group", action="store_true", help="continue through all 23 group-1 cells")
+    ap.add_argument("--scene", action="store_true", help="execute scene construction and, with --full-group, deferred retirement")
     args = ap.parse_args()
-    replay(args.iso, args.inputs, args.retry_control, args.cold_pair, args.pfs_iop, args.full_group)
+    replay(args.iso, args.inputs, args.retry_control, args.cold_pair, args.pfs_iop, args.full_group, args.scene)
