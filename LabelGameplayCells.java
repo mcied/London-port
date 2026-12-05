@@ -30,6 +30,10 @@ public class LabelGameplayCells extends GhidraScript {
             throw new IllegalArgumentException("Expected the US SCUS-97133 executable");
         }
         name(0x139e50, "DispatchCameraUpdate");
+        name(0x290568, "AdvanceCampaignPosition");
+        name(0x2906b8, "DecodeCampaignSlot");
+        name(0x290aa8, "GetMissionFileNumber");
+        name(0x27a138, "TickCutscenePlayback");
         name(0x139140, "UpdateGameplayCamera");
         name(0x139668, "StartMissionCameraTransition");
         name(0x1396f8, "AdvanceMissionCameraTransition");
