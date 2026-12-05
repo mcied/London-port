@@ -29,6 +29,7 @@ public class LabelGameplayCells extends GhidraScript {
                 .equalsIgnoreCase(currentProgram.getExecutableSHA256())) {
             throw new IllegalArgumentException("Expected the US SCUS-97133 executable");
         }
+        name(0x29a9b0, "DispatchPauseUpdate");
         name(0x139e50, "DispatchCameraUpdate");
         name(0x290568, "AdvanceCampaignPosition");
         name(0x2906b8, "DecodeCampaignSlot");
