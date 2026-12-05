@@ -2949,6 +2949,46 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     assert bytes(cpu.mem_read(cutscene + 0x1474, 8)) == bytes(cpu.mem_read(header_pos + 24, 8))
                     assert word(ARRAY + 361*4) == 0
                     assert word(subject + 0x150) == word(0x38CED4) == 361
+                    # Phase 0 installs the streaming hold. Phase 4 calls the ordinary scheduler.
+                    # Leave its other camera-read guards open on a positively identified retired cell.
+                    put(sp=STACK)
+                    call(0x270A40)
+                    assert word(0x3A4330) == word(0x3A4368) == 1
+                    write(0x391F84, 0)
+                    write(0x3AB068, 0)
+                    write(0x3AE33C, 1)
+                    write(0x3A442C, 1)
+                    write(0x3AAFF0, 4)
+                    write(0x38CED4, 360)  # Distinguish a fresh publication from the prior cache.
+                    def phase4_camera_guard():
+                        run(0x29A188, 0x2712E4, sp=STACK, s6=0x3B0000, s5=0x3A0000, s2=0)
+                        assert word(subject + 0x150) == 361 and word(ARRAY + 361*4) == 0
+                    phase4_camera_guard()
+                    run(0x2712E4, 0x27161C)
+                    run(0x27161C, 0x298470)
+                    assert word(0x38CED4) == 360
+                    # Separate control: the game's release helper clears the hold, which lets the
+                    # same scheduler republish the tracked ID without consulting cell residency.
+                    call(0x270A80, sp=STACK)
+                    assert word(0x3A4368) == 0
+                    phase4_camera_guard()
+                    run(0x2712E4, 0x213988)
+                    assert get("ra") == 0x271308
+                    run(0x213988, 0x271308)
+                    assert get("v0") == word(0x38CED4) == 361 and word(ARRAY + 361*4) == 0
+                    # In the actual teardown caller the release is followed immediately by
+                    # the subject reset. The cached global changes at its next publication.
+                    call(0x270A40, sp=STACK)
+                    run(0x299EA0, 0x137F20, sp=STACK, v0=2)
+                    assert get("a0") == subject and get("ra") == 0x299EC4
+                    assert word(0x3A4368) == 0 and word(subject + 0x150) == 361
+                    run(0x137F20, 0x299EC4)
+                    assert word(tracker + 0x20) == word(actor + 0xE8) == 361
+                    assert word(subject + 0x130) == 0 and word(subject + 0x150) == 0xFFFFFFFF
+                    assert word(0x38CED4) == 361
+                    call(0x213988, a0=subject)
+                    assert word(0x38CED4) == 0xFFFFFFFF and word(ARRAY + 361*4) == 0
+                    print("Phase 4 skipped camera publication while held; the release control republished retired cell 361")
                     print("Campaign cutscene ID 11 kept all slots; ID 8 retired camera group 1 and reserved slot 0")
                     cpu.mem_unmap(arena, 0x800000)
                     pool_limit = BUFFER
