@@ -118,6 +118,11 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
         elif ins & 0xFC0007FF == 0x18 and (ins >> 11) & 31:
             # The executed paths consume rd (32-bit index products) only.
             struct.pack_into("<I", text, pos, 0x70000002 | (ins & 0x03FFF800))
+    # R5900 CVT.W.S truncates ordinary finite values. Select the equivalent
+    # generic MIPS instruction at the camera time-to-sample conversion.
+    if scene:
+        assert struct.unpack_from("<I", text, 0x3973C)[0] == 0x46000824
+        struct.pack_into("<I", text, 0x3973C, 0x4600080D)
     cpu.mem_write(0x100000, bytes(text))
 
     def get(name):
@@ -878,6 +883,106 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     assert xyz(target + 0xB0) == point
                     call(0x213988, a0=subject)
                     assert word(0x38CED4) == current_cell
+                    pos = 0
+                    while pos < len(mission):
+                        tag, payload_size, index = struct.unpack_from("<8sII", mission, pos)
+                        if tag == b"transit\0":
+                            break
+                        pos += payload_size + 16
+                    assert pos < len(mission)
+                    record = mission[pos:pos + 16 + payload_size]
+                    expected_sizes = {10: (3552, 3541), 11: (5296, 5281)}
+                    assert (payload_size, index) == expected_sizes[mission_number]
+                    payload = record[16:16 + index]
+                    assert payload[:4] == b"MTN9"
+                    # MTN9 has one mask byte followed by the selected fields.
+                    # Position is first when present and otherwise carries forward.
+                    field_sizes = ((1, 12), (32, 12), (4, 16), (8, 4),
+                                   (16, 4), (2, 8), (128, 4))
+                    cursor, positions, position = 4, [], None
+                    while cursor < index:
+                        mask = payload[cursor]
+                        cursor += 1
+                        if mask & 1:
+                            position = struct.unpack_from("<3f", payload, cursor)
+                        assert position is not None
+                        positions.append(position)
+                        cursor += sum(width for bit, width in field_sizes if mask & bit)
+                    assert cursor == index
+                    transit = mission_buffer + pos
+                    padding = payload_size - index
+                    cpu.mem_write(transit + 16 + index, bytes([0x40]) * padding)
+                    write(0x38D364, 1)
+                    run(0x27412C, 0x27418C, a1=0x3A0000, s5=transit, s7=owner)
+                    assert word(owner + 0x90) == transit + 16 and word(owner + 0x94) == index
+                    assert word(subject + 0x2C0) == 1 and word(subject + 0x468) == 0
+                    duration = struct.unpack("<f", cpu.mem_read(subject + 0x46C, 4))[0]
+                    assert abs(duration - len(positions)/60) < 1e-6
+                    if mission_number == 10:
+                        # Repeat tick zero from identical RAM, omitting only the
+                        # resident source portal that links to the scripted cell.
+                        saved = bytes(cpu.mem_read(0x100000, 0xD00000))
+                        registers, lanes = cpu.context_save(), high_lanes.copy()
+                        link = word(ARRAY + current_cell*4) + 4
+                        while word(link) and word(word(link) + 4) != 3327:
+                            link = word(link) + 0xC
+                        assert word(link)
+                        write(link, word(word(link) + 0xC))
+                        write(0x3741FC, 0)
+                        call(0x29A4C8, a0=0)
+                        call(0x213988, a0=subject)
+                        blocked_pose = xyz(target + 0xB0)
+                        assert word(0x38CED4) == word(tracker + 0x20) == current_cell
+                        cpu.mem_write(0x100000, saved)
+                        cpu.context_restore(registers)
+                        high_lanes[:] = lanes
+                    # Tick zero has no elapsed time. Each subsequent tick advances
+                    # the original clock by a supplied binary32 step of 1/60 second.
+                    for tick in range(len(positions) + 3):
+                        cpu.mem_write(0x3741FC, struct.pack("<f", 1/60 if tick else 0))
+                        call(0x29A4C8, a0=0)
+                        elapsed = struct.unpack("<f", cpu.mem_read(subject + 0x468, 4))[0]
+                        frame = int(struct.unpack("<f", struct.pack("<f", elapsed * 60))[0])
+                        assert word(subject + 0x464) == frame
+                        if frame < len(positions):
+                            assert xyz(subject + 0x300) == positions[frame]
+                            assert word(subject + 0x2C0) == 1
+                        else:
+                            assert word(subject + 0x2C0) == 0
+                        call(0x213988, a0=subject)
+                        actual = word(0x38CED4)
+                        assert actual == (3327 if mission_number == 10 and tick < 44 else current_cell)
+                        if tick == 0 and mission_number == 10:
+                            assert xyz(target + 0xB0) == blocked_pose == positions[0]
+                        assert word(tracker + 0x20) == word(subject + 0x30) == current_cell
+                        if tick in (0, 44):
+                            state = bytes(cpu.mem_read(0x100000, 0xD00000))
+                            registers, lanes = cpu.context_save(), high_lanes.copy()
+                            write(0x3A442C, 1)
+                            write(0x3A4330, 2)
+                            write(0x3A9A00, 2)
+                            run(0x2710E0, 0x26F1E0, ra=RETURN)
+                            assert get("a0") == expected_group and get("a1") == actual
+                            cpu.mem_write(0x100000, state)
+                            cpu.context_restore(registers)
+                            high_lanes[:] = lanes
+                    assert word(subject + 0x2C0) == 0
+                    # Select each sample explicitly as a second check independent of clock drift.
+                    call(0x139668, a0=subject)
+                    write(0x3741FC, 0)
+                    for frame, position in enumerate(positions):
+                        cpu.mem_write(subject + 0x468, struct.pack("<f", (frame + 0.25)/60))
+                        call(0x1396F8, a0=subject)
+                        assert word(subject + 0x464) == frame
+                        assert xyz(subject + 0x300) == position
+                    # Each poisoned byte is a valid mask with zero field bytes.
+                    write(owner + 0x94, payload_size)
+                    call(0x139668, a0=subject)
+                    control = struct.unpack("<f", cpu.mem_read(subject + 0x46C, 4))[0]
+                    assert abs(control - (len(positions) + padding)/60) < 1e-6
+                    write(owner + 0x94, index)
+                    call(0x139668, a0=subject)
+                    print("Mission", mission_number, "decoded", len(positions), "disc camera positions")
                     print("Published", len(cell_order), "cells from mission group", expected_group)
                     for seq, original_len in zip(observed, lengths):
                         del seq[original_len:]
@@ -896,48 +1001,6 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         assert end <= len(mission)
                         record = mission[pos:end]
                         pos = end
-                        if tag == b"transit\0":
-                            expected_sizes = {10: (3552, 3541), 11: (5296, 5281)}
-                            assert (payload_size, index) == expected_sizes[mission_number]
-                            payload = record[16:16 + index]
-                            assert payload[:4] == b"MTN9"
-                            # MTN9 has one mask byte followed by the selected fields.
-                            # Position is first when present and otherwise carries forward.
-                            field_sizes = ((1, 12), (32, 12), (4, 16), (8, 4),
-                                           (16, 4), (2, 8), (128, 4))
-                            cursor, positions, position = 4, [], None
-                            while cursor < index:
-                                mask = payload[cursor]
-                                cursor += 1
-                                if mask & 1:
-                                    position = struct.unpack_from("<3f", payload, cursor)
-                                assert position is not None
-                                positions.append(position)
-                                cursor += sum(width for bit, width in field_sizes if mask & bit)
-                            assert cursor == index
-                            cpu.mem_write(chunk, record)
-                            padding = payload_size - index
-                            cpu.mem_write(chunk + 16 + index, bytes([0x40]) * padding)
-                            write(0x38D364, 1)
-                            run(0x27412C, 0x27418C, a1=0x3A0000, s5=chunk, s7=owner)
-                            assert word(owner + 0x90) == chunk + 16 and word(owner + 0x94) == index
-                            assert word(subject + 0x2C0) == 1 and word(subject + 0x468) == 0
-                            duration = struct.unpack("<f", cpu.mem_read(subject + 0x46C, 4))[0]
-                            assert abs(duration - len(positions)/60) < 1e-6
-                            write(0x3741FC, 0)
-                            for frame, position in enumerate(positions):
-                                cpu.mem_write(subject + 0x468, struct.pack("<f", (frame + 0.25)/60))
-                                call(0x1396F8, a0=subject)
-                                assert word(subject + 0x464) == frame
-                                assert xyz(subject + 0x300) == position
-                            # Each poisoned byte is a valid mask with zero field bytes.
-                            write(owner + 0x94, payload_size)
-                            call(0x139668, a0=subject)
-                            control = struct.unpack("<f", cpu.mem_read(subject + 0x46C, 4))[0]
-                            assert abs(control - (len(positions) + padding)/60) < 1e-6
-                            write(owner + 0x94, index)
-                            call(0x139668, a0=subject)
-                            print("Mission", mission_number, "decoded", len(positions), "disc camera positions")
                         if tag != b"startup\0":
                             continue
                         assert payload_size == 0x70 and index in (0, 1)
