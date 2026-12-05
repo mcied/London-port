@@ -110,6 +110,8 @@ A bounded replay now executes the original frame timing wake through descriptor 
 
 The original descriptor initializer now supplies the display payloads. The continuous secondary UI returns to the frame wrapper and publishes marker slot 43. In the same fixture memory the original worker consumes 38 jobs and acknowledges the marker while the wrapper wait word stays zero. After the original timing thread sets the word, the wrapper passes its wait at 0x29A3C0. Thread scheduling and device replies are modeled. Earlier actor and protected bank checks pass.
 
+After clearing the frame wait, the original mode0 wrapper writes the frame clock and reaches the next loop head at 0x29A128. A one-tick advance at 60 Hz stores 1/60 seconds and increments the frame counter from 1 to 2. A 24-tick control retains raw 0.4 seconds and caps the update delta at 0.2 seconds. The store of the raw delta executes in the branch delay slot. This checkpoint stops at the next loop head.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
