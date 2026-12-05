@@ -102,6 +102,8 @@ The fixture now dispatches all 17 primary passes, including the two environment-
 
 The mode0 trace now completes the original primary renderer and returns to its frame callback at 0x21427C. The final scene effect, camera commands and overlay publish slots 36–41. The verified replay carries both the earlier actor XYZ and the protected bank hash. A corrected allocator reply now returns guest pointers through v0 and asserts the shadow channel backing. The frame callback and worker acknowledgement remain the next boundaries.
 
+The original presentation callback returns to the held wrapper at 0x29A34C, and the secondary camera publishes framebuffer slot 42 before entering UI. A copy of that guest state runs the original marker publisher and worker through all 38 pending jobs, with VIF1/GIF writes verified against the ring. The original marker changes from 1 to 0xFFFFFFFF and clears the active job label. This control uses modeled semaphore replies. The continuous UI return, the wrapper wait flag, and physical GPU output remain open.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
