@@ -3167,6 +3167,25 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                             run(0x296D90, 0x296D9C)
                         assert word(subject + 0x30) == word(subject + 0x110) == source_id
                         assert word(tracker + 0x20) == 361 and word(actor + 0xE8) == actor_cell
+                        # In the on-foot branch the mode's entry callback can replace either
+                        # provisional source. Restore the initializer boundary after each probe.
+                        mode_ram = bytes(cpu.mem_read(0x100000, 0xD00000))
+                        mode_regs, mode_lanes = cpu.context_save(), high_lanes.copy()
+                        write(owner + 0x114, 0)
+                        run(get("pc"), 0x143650)
+                        on_foot_mode = word(0x35D710)
+                        assert (get("a0"), get("a1"), get("a2")) == (on_foot_mode, subject, 1)
+                        assert get("ra") == 0x139A14 and word(subject + 0x1B0) == on_foot_mode
+                        assert word(subject + 0x30) == word(subject + 0x110) == source_id
+                        run(0x143650, 0x143760)
+                        assert word(on_foot_mode + 0x64) == actor and word(0x3AAE20) == saved_flag
+                        assert word(subject + 0x30) == word(subject + 0x110) == 361
+                        assert word(0x3AAE00) == actor_cell and word(ARRAY + 361*4) == 0
+                        cpu.mem_write(0x100000, mode_ram)
+                        cpu.context_restore(mode_regs)
+                        high_lanes[:] = mode_lanes
+                        del mode_ram
+                    print("On-foot mode copied actor cell 361 after both mission camera source paths")
                     print(f"Mission setup copied retired actor primary 361 or restored saved camera cell {actor_cell}")
                     print("Campaign cutscene ID 11 kept all slots; ID 8 retired camera group 1 and reserved slot 0")
                     cpu.mem_unmap(arena, 0x800000)
