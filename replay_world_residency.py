@@ -228,8 +228,9 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             return
         # EE quadword saves/restores: only low 32-bit scalar register lanes are live here.
         if pc == 0x312688:
-            assert string(get("a1")) == b"bigfiles\\%d.big"
-            path = string(get("a1")) % get("a2")
+            fmt = string(get("a1"))
+            assert fmt in (b"bigfiles\\%d.big", b"%d")
+            path = fmt % get("a2")
             uc.mem_write(get("a0"), path + b"\0")
             put(v0=len(path), pc=get("ra"))
         elif pc == 0x2A69C8:  # observe the original submission wrapper
@@ -895,6 +896,48 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         assert end <= len(mission)
                         record = mission[pos:end]
                         pos = end
+                        if tag == b"transit\0":
+                            expected_sizes = {10: (3552, 3541), 11: (5296, 5281)}
+                            assert (payload_size, index) == expected_sizes[mission_number]
+                            payload = record[16:16 + index]
+                            assert payload[:4] == b"MTN9"
+                            # MTN9 has one mask byte followed by the selected fields.
+                            # Position is first when present and otherwise carries forward.
+                            field_sizes = ((1, 12), (32, 12), (4, 16), (8, 4),
+                                           (16, 4), (2, 8), (128, 4))
+                            cursor, positions, position = 4, [], None
+                            while cursor < index:
+                                mask = payload[cursor]
+                                cursor += 1
+                                if mask & 1:
+                                    position = struct.unpack_from("<3f", payload, cursor)
+                                assert position is not None
+                                positions.append(position)
+                                cursor += sum(width for bit, width in field_sizes if mask & bit)
+                            assert cursor == index
+                            cpu.mem_write(chunk, record)
+                            padding = payload_size - index
+                            cpu.mem_write(chunk + 16 + index, bytes([0x40]) * padding)
+                            write(0x38D364, 1)
+                            run(0x27412C, 0x27418C, a1=0x3A0000, s5=chunk, s7=owner)
+                            assert word(owner + 0x90) == chunk + 16 and word(owner + 0x94) == index
+                            assert word(subject + 0x2C0) == 1 and word(subject + 0x468) == 0
+                            duration = struct.unpack("<f", cpu.mem_read(subject + 0x46C, 4))[0]
+                            assert abs(duration - len(positions)/60) < 1e-6
+                            write(0x3741FC, 0)
+                            for frame, position in enumerate(positions):
+                                cpu.mem_write(subject + 0x468, struct.pack("<f", (frame + 0.25)/60))
+                                call(0x1396F8, a0=subject)
+                                assert word(subject + 0x464) == frame
+                                assert xyz(subject + 0x300) == position
+                            # Each poisoned byte is a valid mask with zero field bytes.
+                            write(owner + 0x94, payload_size)
+                            call(0x139668, a0=subject)
+                            control = struct.unpack("<f", cpu.mem_read(subject + 0x46C, 4))[0]
+                            assert abs(control - (len(positions) + padding)/60) < 1e-6
+                            write(owner + 0x94, index)
+                            call(0x139668, a0=subject)
+                            print("Mission", mission_number, "decoded", len(positions), "disc camera positions")
                         if tag != b"startup\0":
                             continue
                         assert payload_size == 0x70 and index in (0, 1)
