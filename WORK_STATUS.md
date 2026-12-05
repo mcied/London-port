@@ -104,6 +104,8 @@ The mode0 trace now completes the original primary renderer and returns to its f
 
 The original presentation callback returns to the held wrapper at 0x29A34C, and the secondary camera publishes framebuffer slot 42 before entering UI. A copy of that guest state runs the original marker publisher and worker through all 38 pending jobs, with VIF1/GIF writes verified against the ring. The original marker changes from 1 to 0xFFFFFFFF and clears the active job label. This control uses modeled semaphore replies. The continuous UI return, the wrapper wait flag, and physical GPU output remain open.
 
+The secondary UI replay reaches its original display-list helper at 0x24D8E0. Read-only references identify the wrapper wait flag writer in the separate frame timing thread. A one-tick control advances the original guest clock from 101 to 102 through that thread and reaches its descriptor helper. The wait flag remains zero at that boundary. Earlier callback, marker, actor position, and protected bank receipts match.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
