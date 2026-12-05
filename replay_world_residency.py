@@ -2083,6 +2083,48 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     write(mover + 0xEC, 362)
                     x, y, z = source_pos
                     cpu.mem_write(animation + 0x6D0, struct.pack("<4f", x, y-75, z, 1))
+                    # Constructor 0x18adc0 appends two components, +894, then the primary.
+                    # Use a separate actor so the subsequent character reset sees its original state.
+                    list_actor = 0xCE9000
+                    nodes = [0xCEA000 + i*0x80 for i in range(4)]
+                    members = [0xCEA400 + i*0x100 for i in range(4)]
+                    for i, (node, member) in enumerate(zip(nodes, members)):
+                        cpu.mem_write(member, bytes(0xE0))
+                        write(member, 1)
+                        write(member + 0x20, 362)
+                        write(member + 0x24, (0x3C8CE8, 0x3C8CE8, 0x3C8D28, 0x3C8D68)[i])
+                        write(member + 0x40, (0, 0, 0x400, 0x40200)[i])
+                        write(member + 0x50, 1)
+                        cpu.mem_write(member + 0x10, struct.pack("<4f", *target_pos, 1))
+                        cpu.mem_write(member + 0x30, struct.pack("<4f", *source_pos, 1))
+                        write(node, member)
+                        write(node + 0x34, 0x3C8DE8)
+                        write(node + 0x40, nodes[i+1] if i < 3 else 0)
+                    write(list_actor + 0x288, members[-1])
+                    write(list_actor + 0x894, members[2])
+                    for offset, value in zip((0x8A4, 0x8A8, 0x8AC, 0x8B0), (members[-1], nodes[0], nodes[-1], 4)):
+                        write(list_actor + offset, value)
+                    run(0x198774, 0x19877C, s1=list_actor + 0x8A4, s3=list_actor, sp=STACK)
+                    assert [word(member + 0x20) for member in members] == [0xFFFFFFFF]*3 + [362]
+
+                    # The state-transition caller reaches reseed on both
+                    # sides of the actor-kind test, even with a positive ID.
+                    before_reset = bytes(cpu.mem_read(0x100000, 0xD00000))
+                    reset_regs, reset_lanes = cpu.context_save(), high_lanes.copy()
+                    for actor_kind in (1, -1):
+                        write(mover + 0x10, actor_kind)
+                        run(0x16A244, 0x1702D8, s4=mover, sp=STACK)
+                        assert (get("a0"), get("a1"), get("ra")) == (mover, 0, 0x16A280)
+                        assert word(collision + 0x20) == 362
+                        if actor_kind == 1:
+                            assert word(collision + 0x40) == 0x4026B
+                        run(0x1702D8, 0x16A280)
+                        assert word(collision + 0x20) == word(mover + 0xE8) == word(mover + 0xEC) == 361
+                        cpu.mem_write(0x100000, before_reset)
+                        cpu.context_restore(reset_regs)
+                        high_lanes[:] = reset_lanes
+                    del before_reset
+
                     # Re-run the original update guard on the same retired cell.
                     # The prologue sets fp=-1 at 0x17afb0.
                     run(0x17AFB0, 0x17AFB4)
