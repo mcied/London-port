@@ -226,3 +226,26 @@ The startup owner at 0x3aae70 receives its initial cell from a mission chunk nam
 The replay checksums two whole mission files from the US PAK, walks their chunk boundaries, and feeds each of their three startup chunks individually to the original callback at 0x271e20. The callback publishes the input pointer and length at owner+0x98 and +0xa0. The loader slice starting at 0x296204 calls the complete parser, which returns at 0x296224. The file at ISO offset 0xd47ea800 yields cell 3326 for indices zero and one. The file at 0xd4807000 yields cell 3940 for index zero. Every byte of each resulting 0x70-byte slot matches the disc payload. Parsing index one preserves slot zero.
 
 Separate controlled inputs cover both branches of state-6 character placement. They propagate IDs 360 and 361 from owner+0x118 through the character at context+0x10, its tracker pointer at +0x288 and the subject trackers at +0x10, +0xf0 and +0x130. With owner Y=2500 the executable initializes the character tracker at 2575 and the subject target at 2800, also matching Qwen4's second review. The replay skips orientation normalization, transform notifications and subject reset in these bounded fragments. Full mission-file delivery and execution of the other mission chunk handlers are outside this check.
+
+## Named mission delivery, residency and gameplay publication
+
+The original named-file resolver and queue now open missions/10.bin and missions/11.bin. With --pfs-iop the PFS worker reads each whole file from the US disc, transfers it and returns status through the reply ring. The EE checksum worker invokes the real mission callback. The zero-tail case transfers the upper 64 bytes of the reply. The 16-byte-tail case transfers the whole 128-byte reply. The allocator supplies aligned backing for each payload.
+
+With the whole-file pointer on the owner, the mode-zero loader dispatch at 0x299610 enters the parser. It processes the preceding chunks and reaches the first startup record in both files, and the second startup record in mission 10. The test stops this pass after the last startup copy and separately retains the isolated mode-one parser control.
+
+| Mission | Startup cell | Requested group | Published cells | Two-cell updates |
+| --- | ---: | ---: | ---: | ---: |
+| 10 | 3326 | 100 | 34 | 17 |
+| 11 | 3940 | 171 | 9 | 5 |
+
+Starting from the resident group-1 control, the state-4 dispatcher consumes each mission's parsed owner, retires the previous cell 360 and reuses slot zero. Each selected group completes the EE/IOP transfer, enters parser state 6, publishes its cells in disc order and reaches state 9. Every cell resolves through the original lookup. With that group still resident, the bounded placement and gameplay publication path returns 3326 or 3940 from the mission's actual spawn coordinates and ID. The 24 existing replay configurations passed.
+
+Radeon Qwen4 predicted the correct DMA lengths and tail sizes for mission 11. For mission 10 it added a nonexistent second payload chunk. The IOP trace recorded one CD read, one 27,584-byte payload DMA, and one reply DMA carrying the remaining 16 bytes.
+
+## The gameplay cell reader follows the registered camera
+
+The initializer allocates 0x470 bytes for the camera, calls its constructor at 0x137ae8, and stores the result in context+0xc at 0x295934. It registers the callback 0x139e50 with the literal name `cam` and priority 3, then stores the same camera pointer at callback-record+0xc. The replay builds the original callback pool, finds the registered entry through the game's lookup, and follows the dispatch loop at 0x2a3db8 into 0x139140 with that camera as the argument. The active flag is tested at entry. The inactive control returns to the caller.
+
+The camera's source tracker can originate from the character, but the gameplay streaming reader dereferences the camera's published tracker. After constructing the default mode object, the replay also executes the camera reset at 0x137f20. It observes an inactive destination with ID -1 before the source is copied. The gated update reaches its copy only if both source trackers have active, resident IDs. Clearing either flag or replacing either ID with a nonresident ID preserves the old destination ID. Qwen4 proposed the two inactive-flag controls. The disassembly shows those branches skip their respective lookups.
+
+The reproducible Ghidra script LabelGameplayCells.java names twelve functions using these tests and defines the mission completion and camera dispatch callbacks in the US EE project. Both recovered callback bodies were saved and decompiled. The project now contains listings for 7,605 recognized functions covering 2,221,144 of 2,309,500 main-executable text bytes.
