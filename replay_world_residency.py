@@ -451,6 +451,14 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
         assert fpr(reg.UC_MIPS_REG_F20) == 480
         run(0x1F19A0, 0x1F19D4, sp=lens_stack, a0=lens)
         assert (fpr(reg.UC_MIPS_REG_F2), fpr(reg.UC_MIPS_REG_F0)) == (4, 100000)
+        # Change the near clip field while holding the angle inputs fixed.
+        # The original depth routine reads it independently of the tangent.
+        cpu.mem_write(lens + 0xD4, struct.pack("<f", 8.0))
+        cpu.reg_write(reg.UC_MIPS_REG_F12, struct.unpack("<I", struct.pack("<f", initial_fov))[0])
+        run(0x1F1890, 0x308138, sp=lens_stack, a0=lens)
+        assert math.isclose(fpr(reg.UC_MIPS_REG_F12), math.radians(initial_fov)/2, abs_tol=1e-6)
+        run(0x1F19A0, 0x1F19D4, sp=lens_stack, a0=lens)
+        assert (fpr(reg.UC_MIPS_REG_F2), fpr(reg.UC_MIPS_REG_F0)) == (8, 100000)
         cpu.context_restore(initial_cpu)
         high_lanes[:] = initial_lanes
         cpu.mem_write(0xC94000, b"\xa5" * 0x1D0)
@@ -2075,7 +2083,16 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     write(mover + 0xEC, 362)
                     x, y, z = source_pos
                     cpu.mem_write(animation + 0x6D0, struct.pack("<4f", x, y-75, z, 1))
-                    call(0x1702D8, a0=mover, a1=0, sp=STACK)
+                    # Re-run the original update guard on the same retired cell.
+                    # The prologue sets fp=-1 at 0x17afb0.
+                    run(0x17AFB0, 0x17AFB4)
+                    write(mover + 0x74, 0)
+                    write(mover + 0x130, 1)
+                    for tracker_id in (0, 362, -1):
+                        write(collision + 0x20, tracker_id)
+                        run(0x17B170, 0x17B1A4, s2=mover, sp=STACK)
+                        assert word(collision + 0x20) == (361 if tracker_id == -1 else tracker_id)
+                        assert word(mover + 0xE8) == (361 if tracker_id == -1 else 362)
                     assert word(mover + 0xE8) == word(mover + 0xEC) == word(collision + 0x20) == 361
                     assert xyz(collision + 0x10) == source_pos
                     seed_camera_from_actor(source_pos)
