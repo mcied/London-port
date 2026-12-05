@@ -505,3 +505,11 @@ The actual teardown caller at 0x299eac clears the hold and immediately invokes t
 The original pad decoder maps raw active-low bytes FF DF to the internal mask 0x20. The standard pad button field identifies that physical button as Circle. Release, D-pad Right and Triangle are independent controls. [PS2SDK pad definitions](https://github.com/ps2dev/ps2sdk/blob/master/ee/rpc/pad/include/libpad.h)
 
 The tested actor class queries mask 0x20 in its held-button field at controller +8. Its original vehicle-method dispatch reaches the actor-state setter, which accepts state 0x0f in the controlled fixture. This observes the request before the later animation-driven detach. An input-inhibit control does not dispatch it. The default-class animation and detach controls are separate because the two classes use different virtual wrappers.
+
+### Default camera recovery versus mission source selection
+
+The full original default-camera tick first copies its own base tracker and checks its resident cell. With retired base 361 it leaves the camera invalid and publishes -1. With resident base 398 it publishes 398. The independent actor primary and mirror remain stale at 361 in both runs. The default mode callback itself returns immediately.
+
+The separate mission initializer ordinarily obtains the active actor's primary tracker. In the controlled stale case, it copies 361 to both camera sources even though the actor mirror is 398 and movement lookup fails. With both saved-camera flags supplied, it instead uses the original saved-camera record for 398. The replay observes the two branches before either continues into camera-mode selection. Normal activation of the second saved-camera flag remains unverified.
+
+Qwen4 predicted the three observed IDs in the retired-default, resident-default and ordinary mission-source cases as -1, 398 and 361.
