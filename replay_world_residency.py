@@ -156,6 +156,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
     visited = set()
     texture_table = 0x940000
     pool_backing = 0x960000
+    building_camera = False
     active_payload = transfer
     models = []
     instance_counts = []
@@ -257,6 +258,32 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
         elif pc == 0x29DDB0 and get("ra") == 0x2A6B04:
             assert get("a0") == 64 and 0 < get("a1") < 0x20000
             put(v0=0xCB0000, pc=get("ra"))  # aligned mission payload backing
+        elif pc == 0x13981C:  # EE min.s f0,f0,f4 for the finite transition times.
+            elapsed = uc.reg_read(reg.UC_MIPS_REG_F0)
+            duration = uc.reg_read(reg.UC_MIPS_REG_F4)
+            elapsed_f, duration_f = struct.unpack("<2f", struct.pack("<2I", elapsed & 0xFFFFFFFF, duration & 0xFFFFFFFF))
+            if elapsed_f > duration_f:
+                uc.reg_write(reg.UC_MIPS_REG_F0, duration)
+            put(pc=pc + 4)
+        elif pc == 0x30D770 and get("ra") == 0x1378DC:
+            # Orientation is outside the cell trace; the following EE stores
+            # still write all three position components used by traversal.
+            uc.mem_write(get("a0"), identity)
+            put(pc=0x1378E8)
+        elif pc == 0x1F1890 and get("ra") == 0x139938:
+            put(pc=get("ra"))  # projection and field of view
+        elif pc == 0x1F1708 and get("ra") == 0x139944:
+            put(pc=0x1F182C)  # pose copied; skip render matrix derivation
+        elif building_camera and pc == 0x311A98:
+            assert get("a0") == 0x35D710 and get("a1") == 0 and get("a2") == 0x28
+            uc.mem_write(get("a0"), bytes(0x28))
+            put(v0=get("a0"), pc=get("ra"))
+        elif building_camera and pc in (0x29DE98, 0x29DED8):
+            length = get("a0")
+            assert 0 < length <= 0x640
+            put(v0=pool_backing, pc=get("ra"))
+            pool_backing += (length + 15) & ~15
+            assert pool_backing < BUFFER
         elif pc == 0x29DE98 and get("ra") == 0x295920:
             assert get("a0") == 0x470
             put(v0=0xCA0000, pc=get("ra"))
@@ -565,12 +592,12 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             # Replay the subject update tail with the real group-1 portals resident.
             subject, context, target = 0xCA0000, 0xCA1000, 0xCA2000
             write(0x3AAE48, context)
-            default_mode = 0xCA7000
-            call(0x13A900, a0=default_mode, a1=1)
-            write(0x35D728, default_mode)
-            # Filter sizes and weight arrays configured by 0x13a0b0.
-            for offset, value in ((4, 6), (8, 0x35D748), (12, 5), (16, 0x35D760)):
-                write(0x35D778 + offset, value)
+            building_camera = True
+            call(0x13A0B0, a0=1, a1=0xFFFF)
+            building_camera = False
+            default_mode = word(0x35D728)
+            assert default_mode and word(default_mode + 0x50) == 0x3C54C8
+            assert word(0x35D800) == 100 and word(0x35D818) == 1
             call(0x2A3D20)
             event_head = word(0x3ADCE4)
             event = word(0x3E51C4)
@@ -674,6 +701,31 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     cpu.mem_write(0x100000, prior_ram)
                     cpu.context_restore(prior_cpu)
                     high_lanes[:] = prior_lanes
+            # Registered camera ticks with a supplied transition keyframe at each
+            # side of the seam. Poison the render pose before every tick.
+            for source, destination, direction in ((360, 361, 1), (361, 360, -1)):
+                start = tuple(c + direction*4*n for c, n in zip(center, unit))
+                end = tuple(c - direction*4*n for c, n in zip(center, unit))
+                write(subject + 0x10, 1)
+                write(subject + 0x30, source)
+                cpu.mem_write(subject + 0x20, struct.pack("<4f", *start, 1))
+                cpu.mem_write(subject + 0x300, struct.pack("<3f", *end))
+                cpu.mem_write(subject + 0x30C, struct.pack("<3f", end[0] + 16, *end[1:]))
+                cpu.mem_write(subject + 0xE0, struct.pack("<4f", start[0] + 16, *start[1:], 1))
+                write(subject + 0x2C0, 1)
+                write(subject + 0x464, 100)
+                write(subject + 0x46C, 0x3F800000)
+                write(0x3741FC, 0)
+                for elapsed, expected_id in ((0, destination), (0.25, destination), (0.75, source), (1.25, source)):
+                    weight = min(elapsed, 1)
+                    expected_position = tuple(x*weight + y*(1 - weight) for x, y in zip(start, end))
+                    cpu.mem_write(subject + 0x468, struct.pack("<f", elapsed))
+                    cpu.mem_write(target + 0xB0, bytes(16))
+                    call(0x29A4C8, a0=0)
+                    assert all(abs(x - y) < 0.004 for x, y in zip(xyz(target + 0xB0), expected_position))
+                    assert word(subject + 0x30) == source and word(subject + 0x110) == source
+                    call(0x213988, a0=subject)
+                    assert word(subject + 0x150) == word(0x38CED4) == expected_id
             # State-6 spawn fragments: owner -> character -> subject source tracker.
             actor, tracker = 0xCA3000, 0xCA5000
             write(context + 0x10, actor)
@@ -818,6 +870,13 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         call(0x206688, a0=cell)
                         assert get("v0") and word(get("v0")) == cell
                     replay_spawn(current_cell)
+                    write(subject + 0x2C0, 0)
+                    point = xyz(subject + 0x100)
+                    cpu.mem_write(subject + 0xE0, struct.pack("<4f", point[0] + 16, point[1], point[2], 1))
+                    call(0x29A4C8, a0=0)
+                    assert xyz(target + 0xB0) == point
+                    call(0x213988, a0=subject)
+                    assert word(0x38CED4) == current_cell
                     print("Published", len(cell_order), "cells from mission group", expected_group)
                     for seq, original_len in zip(observed, lengths):
                         del seq[original_len:]
