@@ -407,3 +407,9 @@ Returning to the original camera sample replaces groups 8 and 95 with groups 6 a
 After group 2 retirement, cell 362 has no resident object. The original movement call returns zero and preserves all 48 bytes of its old collision tracker. The camera update skips the absent source and its publisher still writes 362.
 
 The replay explicitly calls the actor reset at 0x1702d8 with a controlled reference actor whose primary cell 361 is resident and secondary cell 362 is absent. The original fallback at 0x170684 finds 361. Entering actor camera mode through 0x143650 then seeds both source trackers from the reset actor. The next published camera cell is 361. The tested reset is an explicit event in the fixture. Its normal gameplay trigger following retirement remains unverified.
+
+### Camera lens input and transition FOV
+
+The original startup caller supplies a 640 by 448 viewport, aspect ratio 4/3 and vertical field of view 56.36 degrees. The lens path reaches the original tangent call with half that angle in radians. A separate original depth routine reads the near and far distances as 4 and 100000.
+
+For both tested mission transitions, the replay decodes the MTN9 field-of-view samples from the local disc and observes the value passed to the projection call. It verifies the blend of the scripted field of view and the active camera field of view at each active transition tick. The projection call used by the transition still ends at the diagnostic boundary.
