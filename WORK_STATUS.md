@@ -106,6 +106,8 @@ The original presentation callback returns to the held wrapper at 0x29A34C, and 
 
 The secondary UI replay reaches its original display-list helper at 0x24D8E0. Read-only references identify the wrapper wait flag writer in the separate frame timing thread. A one-tick control advances the original guest clock from 101 to 102 through that thread and reaches its descriptor helper. The wait flag remains zero at that boundary. Earlier callback, marker, actor position, and protected bank receipts match.
 
+A bounded replay now executes the original frame timing wake through descriptor selection, display method 0x1F0B18, and the delay-slot write that sets 0x374208 to 1. It observes nine 64-bit writes through modeled device registers. This control supplies two authored descriptors and the original method table. The continuous secondary UI return and wrapper poll remain open.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
