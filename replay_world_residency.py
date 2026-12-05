@@ -21,7 +21,7 @@ STACK, RETURN = 0xD01000, 0xD02000
 PACK = 1904394240
 
 
-def replay(iso, inputs, retry_control=False, cold_pair=False):
+def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False):
     manifest = json.loads(Path(__file__).with_name("streaming_inputs.json").read_text())
     blobs = {}
     for item in manifest["inputs"]:
@@ -198,6 +198,10 @@ def replay(iso, inputs, retry_control=False, cold_pair=False):
             assert get("a0") == 0x88
             allocated.append(OBJECT + len(allocated) * 0x100)
             put(v0=allocated[-1], pc=get("ra"))
+        elif pc == 0x3118E4 and pfs_iop and get("a2") == 48:
+            assert get("a1") == reply and get("a0") == BUFFER + size - 48
+            uc.mem_write(get("a0"), bytes(uc.mem_read(get("a1"), 48)))
+            put(v0=get("a0"), pc=get("ra"))
         elif pc == 0x312D30:
             put(v0=len(string(get("a0"))), pc=get("ra"))
         elif pc == 0x312C1C:
@@ -263,7 +267,6 @@ def replay(iso, inputs, retry_control=False, cold_pair=False):
 
     assert observe("absent") == 0
     # Distinct EE submission and IOP reply rings. A -6 reply status marks a free entry.
-    write(0x3ACC0C, 16)
     write(0x3AD030, descriptor)
     write(0x3AD034, reply)
     write(0x3ACEFC, pak_header)
@@ -271,8 +274,11 @@ def replay(iso, inputs, retry_control=False, cold_pair=False):
     write(0x3ACF00, pak_header + groups)
     for p in range(groups, records, 0x74):
         write(pak_header + p + 0x70, pak_header + records + word(pak_header + p + 0x70))
+    call(0x2A0678)
+    write(0x3ACC0C, 16)
     for index in range(64):
-        write(reply + index * 128 + 0x44, -6)
+        assert word(descriptor + index * 128 + 0x60) == reply + index * 128
+        assert word(reply + index * 128 + 0x44) == 0xFFFFFFFA
     run(0x271564, 0x2715D0, v0=0x3A0000, s5=0x3A0000)
     assert request == dict(
         path="bigfiles\\1.big",
@@ -296,15 +302,19 @@ def replay(iso, inputs, retry_control=False, cold_pair=False):
     call(0x26E050, a0=first, a1=0)
     call(0x2A1F60)
     assert len(sends) == 1 and word(SLOT + 4) == 4 and observe("busy poll") == 0
-    cpu.mem_write(BUFFER, transfer[:-4] if retry_control else transfer)
-    # Device completion and its two arguments are supplied, not a PS2 device simulation.
-    write(reply + 0x40, 0)  # no trailing bytes in reply record
-    write(reply + 0x44, 0)  # supplied IOP completion
+    if pfs_iop:
+        from replay_pfs_iop import PfsWorker
+        worker = PfsWorker(iso, cpu, PACK // 2048)
+        worker.deliver(descriptor, reply)
+    else:
+        cpu.mem_write(BUFFER, transfer[:-4] if retry_control else transfer)
+        write(reply + 0x40, 4 if retry_control else 0)
+        write(reply + 0x44, 0)
+        if retry_control:
+            cpu.mem_write(reply, transfer[-4:])
     if retry_control:
         tail_address = BUFFER + size - 4
         write(tail_address, int.from_bytes(transfer[-4:], "little") ^ 0xFFFFFFFF)
-        cpu.mem_write(reply, transfer[-4:])
-        write(reply + 0x40, 4)
         # Change one bit in the supplied payload; keep the PAK, size and request fixed.
         write(BUFFER,word(BUFFER)^0x8000)
         call(0x2A1F60)
@@ -318,11 +328,15 @@ def replay(iso, inputs, retry_control=False, cold_pair=False):
         reply += 128
         assert word(descriptor+0x74)==0x26deb8 and word(descriptor+0x78)==SLOT
         assert word(reply+0x44)==0xfffffffe
-        write(BUFFER,word(BUFFER)^0x8000)
-        cpu.mem_write(reply, transfer[-4:])
-        write(reply + 0x40, 4)
-        write(reply+0x44,0)
+        if pfs_iop:
+            worker.deliver(descriptor, reply)
+        else:
+            write(BUFFER, word(BUFFER) ^ 0x8000)
+            cpu.mem_write(reply, transfer[-4:])
+            write(reply + 0x40, 4)
+            write(reply + 0x44, 0)
     call(0x2A1F60)
+    assert bytes(cpu.mem_read(BUFFER, size)) == transfer
     assert callbacks == [(BUFFER, size, SLOT)]
     assert checksum_passes[-1:] == [(checksum, checksum)] and checksum == 0x66BDBE6E
     assert word(descriptor + 0x74) == 0 and word(reply + 0x44) == 0xFFFFFFFA
@@ -394,5 +408,6 @@ if __name__ == "__main__":
     ap.add_argument("inputs", type=Path)
     ap.add_argument("--retry-control",action="store_true", help="supply a one-bit payload error before a successful retry")
     ap.add_argument("--cold-pair", action="store_true", help="start both cells absent and execute one two-cell publication update")
+    ap.add_argument("--pfs-iop", action="store_true", help="execute PFS.IRX and bridge CD and SIF hardware calls")
     args = ap.parse_args()
-    replay(args.iso, args.inputs, args.retry_control, args.cold_pair)
+    replay(args.iso, args.inputs, args.retry_control, args.cold_pair, args.pfs_iop)
