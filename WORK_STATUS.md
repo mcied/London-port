@@ -383,3 +383,9 @@ One call through the original camera movement path searches cells 361, 360 and 3
 At the character virtual movement dispatch, the game overwrites the supplied goal with the accepted position and adjusts Y by 75 units. An attempt toward unloaded cell 362 writes back the source position in cell 361. This remains the result after the first group 2 parser update. Submitting the overwritten position after cell 362 publishes keeps the character in cell 361. Running the parent update at 0x17afa0 then re-reads the same unchanged type-5 animation pose and crosses into 362. The actor and pose are controlled inputs to the original routines.
 
 Qwen4 identified the missing-neighbor return and the goal's Y adjustment. The listing and replay put the tracker store before the virtual notification. Its portal-plane review also omitted the requirement that the higher-ID neighbor resolve to a resident object.
+
+### Portal order and active camera heading
+
+In a controlled two-portal fixture, the original portal search chooses the first qualifying node in linked-list order. It chooses that node even when another qualifying intersection is closer. If the chosen neighbor is absent, movement fails. A segment ending exactly on the plane does not cross, while one starting there and moving outward can cross. The reported crossing point is biased 0.1 units past the plane. A separate directed fixture revisits a cell and continues through another portal.
+
+In mission 10 and 11 camera transition fixtures, rotating the active look vector from +X to +Z changes the original streaming selector's heading from zero to pi/2 with the tracked cell, scripted shot and displayed translation held fixed. The camera pose diagnostic checks pitch and yaw before the matrix boundary. Two scoped EE-to-Unicorn operand adaptations preserve the finite square-root and normalization calculations there.
