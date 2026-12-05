@@ -375,3 +375,11 @@ The category table contains seventeen 12-byte records. With cell 360 as the seed
 For group 95, original tracker movement from either 3222 or 3227 to 3224 first succeeds on the second publication update. For group 8, 347 to 352 opens on the third update and 402 to 7676 on the eighth. The same portal-centred segment is tested before parsing and after each update.
 
 Two equal-priority reads delivered to the same IOP instance before advancing the PFS worker complete in arrival order, group 1 then group 2. The EE poll and checksum callbacks see group 2 still outstanding at 521,520 bytes after group 1 completes. The direct-transfer control continues to deliver group 2 first to verify out-of-order EE polling independently.
+
+### Multi-portal movement and character pose resampling
+
+One call through the original camera movement path searches cells 361, 360 and 359 in order and publishes 359. The reverse segment publishes 361. Each portal search observes the starting tracker ID until the movement commits. With cell 360 absent, the first search fails to resolve its neighbor. With cell 359 absent, the search advances internally to 360 before failing. Both cases preserve all 48 bytes of the copied tracker and publish 361. A deliberately extended segment crosses six retail portals in one call and publishes cell 354.
+
+At the character virtual movement dispatch, the game overwrites the supplied goal with the accepted position and adjusts Y by 75 units. An attempt toward unloaded cell 362 writes back the source position in cell 361. This remains the result after the first group 2 parser update. Submitting the overwritten position after cell 362 publishes keeps the character in cell 361. Running the parent update at 0x17afa0 then re-reads the same unchanged type-5 animation pose and crosses into 362. The actor and pose are controlled inputs to the original routines.
+
+Qwen4 identified the missing-neighbor return and the goal's Y adjustment. The listing and replay put the tracker store before the virtual notification. Its portal-plane review also omitted the requirement that the higher-ID neighbor resolve to a resident object.
