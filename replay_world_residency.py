@@ -264,6 +264,9 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             assert get("a1") == 0 and get("a2") == 16
             uc.mem_write(get("a0"), bytes(16))
             put(v0=get("a0"), pc=get("ra"))
+        elif pc == 0x29DDB0 and get("ra") == 0x2A6B04:
+            assert get("a0") == 64 and 0 < get("a1") < 0x20000
+            put(v0=0xCB0000, pc=get("ra"))  # aligned mission payload backing
         elif pc == 0x29DE98 and get("ra") == 0x29AFD4:
             assert get("a0") == 0x1D0
             put(v0=0xC94000, pc=get("ra"))
@@ -305,6 +308,8 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             assert get("a1") == reply and get("a0") == BUFFER + size - 48
             uc.mem_write(get("a0"), bytes(uc.mem_read(get("a1"), 48)))
             put(v0=get("a0"), pc=get("ra"))
+        elif pc == 0x3129C4:  # strcat: select the original scalar terminator scan.
+            put(a0=get("s0"), pc=0x312AA0)
         elif pc == 0x312D30:
             put(v0=len(string(get("a0"))), pc=get("ra"))
         elif pc == 0x312C1C:
@@ -392,6 +397,8 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
     write(0x3ACF00, pak_header + groups)
     for p in range(groups, records, 0x74):
         write(pak_header + p + 0x70, pak_header + records + word(pak_header + p + 0x70))
+    write(0x3ACC10, pak_header + records + word(pak_header + 0x194))
+    write(0x3ACC18, 15)  # C-format PAK with checksummed directory entries
     call(0x2A0678)
     write(0x3ACC0C, 16)
     for index in range(64):
@@ -588,16 +595,39 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             # Verify actual US disc startup records before using controlled IDs.
             chunk = 0xCA6000
             mission_cases = (
-                (0x4B30C, [(0, 3326), (1, 3326)]),
-                (0x4B343, [(0, 3940)]),
+                (10, [(0, 3326), (1, 3326)]),
+                (11, [(0, 3940)]),
             )
             with iso.open("rb") as disc:
-                for mission_leaf, expected_spawns in mission_cases:
-                    mission_sector = int.from_bytes(header[mission_leaf:mission_leaf + 3], "little")
-                    mission_size, mission_checksum = struct.unpack_from("<II", header, mission_leaf + 7)
+                for mission_number, expected_spawns in mission_cases:
+                    path = f"missions/{mission_number}.bin".encode()
+                    cpu.mem_write(chunk, path + b"\0")
+                    prior_sends = len(sends)
+                    call(0x2A6A98, a0=chunk, a1=16, a2=0x271E20, a3=owner, t0=0)
+                    assert get("v0") == 1 and len(sends) == prior_sends + 1
+                    mission_desc, message_size = sends[-1]
+                    assert message_size == 0x70
+                    mission_reply = word(mission_desc + 0x60)
+                    mission_sector = word(0x3ACEE0)
+                    mission_size = word(0x3ACEE4)
+                    mission_checksum = word(0x3ACEE8)
+                    assert mission_sector and 0 < mission_size < 0x20000
                     disc.seek(PACK + mission_sector * 2048)
                     mission = disc.read(mission_size)
                     assert reduce(xor, (v for v, in struct.iter_unpack("<I", mission)), mission_size) == mission_checksum
+                    mission_buffer = word(mission_desc + 0x6C)
+                    assert mission_buffer == 0xCB0000
+                    assert word(mission_desc + 0x74) == 0x271E20 and word(mission_desc + 0x78) == owner
+                    if pfs_iop:
+                        worker.deliver(mission_desc, mission_reply)
+                    else:
+                        cpu.mem_write(mission_buffer, mission)
+                        write(mission_reply + 0x40, 0)
+                        write(mission_reply + 0x44, 0)
+                    call(0x2A1F60)
+                    assert checksum_passes[-1] == (mission_checksum, mission_checksum)
+                    assert word(owner + 0x98) == mission_buffer and word(owner + 0xA0) == mission_size
+                    assert bytes(cpu.mem_read(mission_buffer, mission_size)) == mission
                     pos, spawns = 0, []
                     while pos < len(mission):
                         tag, payload_size, index = struct.unpack_from("<8sII", mission, pos)
