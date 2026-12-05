@@ -51,6 +51,9 @@ public class LabelGameplayCells extends GhidraScript {
         name(0x206410, "FindCrossedCellPortal");
         name(0x213988, "PublishGameplayCellID");
         name(0x26deb8, "OnGroupReadComplete");
+        name(0x206350, "ComputePortalPlane");
+        name(0x274e60, "RelocateCellPortalList");
+        name(0x170c98, "WriteAcceptedCharacterMove");
         name(0x26e050, "RequestWorldGroup");
         name(0x26e1b0, "ComputeStreamingBearingDifference");
         name(0x26f1e0, "SelectWorldGroupForStreaming");
