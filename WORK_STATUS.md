@@ -94,6 +94,8 @@ The original graphics worker now consumes all five queued auxiliary jobs in orde
 
 The original primary camera dispatcher now selects its active light, configures the fourth camera, and publishes a 14-payload-quadword light target setup packet in slot 6. An inactive-light control reaches the original primary draw entry with the verified owner and camera. Camera backing and kernel replies remain fixture-supplied. Active light drawing, primary submission and frame acknowledgement are open.
 
+The active light pass now queues its packet, reaches the attached player-model draw call, and returns through light resolve to the primary framebuffer job. The attached draw registry is empty in this fixture. The original primary owner constructs 17 initialized render passes. Original cell flags select an active scene-effect path. A separate no-effect control returns from the first primary pass and queues its packet with empty adapter input. Active-effect drawing, full drawable admission, and frame acknowledgement remain open.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
