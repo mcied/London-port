@@ -128,6 +128,8 @@ The third-frame neutral and held-right controls now diverge in original phase ca
 
 The original third-frame collision now distinguishes near-face fraction zero, finite-time face contact at 0.9301597476 and separating or beyond-step controls. The finite-time fraction is reproduced independently with float32 operands, and original collision component responses agree within 0.002 source units. The controlled placements are explicitly authored and the replay remains bounded.
 
+The four third-frame collision controls now match an independent float32 reconstruction of the original live actor XYZ store. The trace separates the collision-component X/Z correction from the later Y adjustment and verifies that the original vector write preserves W.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
