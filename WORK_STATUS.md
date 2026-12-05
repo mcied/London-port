@@ -521,3 +521,9 @@ The start cell copied from the US startup record remains absent while the group 
 The input replay also retains the state-0x0f request on the same controller-driven actor class into a later supplied clip sample. The native class wrapper at 0x18a690 calls the detach routine. The tested auxiliary state value 2 suppresses dispatch. With it clear, embedded vehicle cell 361 reseeds the primary to 361 and retired cell 362 instead yields zero. The actor's outer vehicle ID remains 362 in both cases. Time is controlled between the input-state request and the clip sample.
 
 In a separate unforced scheduler probe, mission 10 requested group 99 next and mission 11 requested group 180. The first group could reach state 9 while the next transfer remained unanswered. Repeating the campaign lookup with the already live start cell still waited. The writer at 0x271618 uses the pending-work fields from both selectors to change streaming mode. The start-cell lookup at 0x29610c is a separate guard.
+
+### On-foot mode re-entry and the saved camera ID
+
+After either tested mission camera-source path, the original on-foot mode selection enters 0x143650. Its first tracker update copies the active actor's retired primary 361 into both source trackers. This also overwrites the restored source 398 in the controlled saved-camera case. The saved bank still contains 398 at this boundary and the restore latch has not yet been cleared.
+
+The US executable initializes both camera-source flag words to zero. Ghidra resolves one read of 0x3aae24 and no direct writes. In a separate native probe, the neighboring bitset's initialization and update write at 0x3aae28 and later offsets while preserving the adjacent selector word at 0x3aae24. No natural writer of the second saved-camera flag was verified. Runtime-computed addresses remain a possibility.
