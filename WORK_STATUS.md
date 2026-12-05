@@ -493,3 +493,9 @@ After the original mark7 read passes its checksum, the record reader consumes al
 The original animation decoder maps the retail OutCar tag to event 20. Its handler clears the actor's exit flag and keeps the attachment pointer while it reads the embedded tracker and writes the primary ID and both mirrors. With the vehicle's outer ID fixed at 361, a resident embedded ID 361 gives three IDs of 361. Retired 362, zero and -1 each give three IDs of zero. This event is separate from the later clip-driven detach that clears the attachment.
 
 The phase-2 cleanup diagnostic supplies empty effects pools and idle DMA state, then lets the original EE request read CUTfx.txt. The 95,627-byte transfer has a direct portion of 95,616 bytes and an 11-byte reply tail. The original completion code assembles the file and verifies its checksum. Camera cell 361 is still cached with no resident object at the return from that read. The mark7 archive test starts separately at the filename branch, after this effects-parser boundary.
+
+### Phase-4 hold and camera teardown
+
+The original cutscene hold causes phase 4 to bypass camera publication while still reaching the streaming update. With hold set, the test plants an old global ID of 360 and the scheduler preserves it. The separate release-only control clears the hold, reaches the original publisher and publishes 361 even though cell 361 has no resident object.
+
+The actual teardown caller at 0x299eac clears the hold and immediately invokes the camera subject reset at 0x299ebc. At return the camera tracker flag is zero and its ID is -1, while the published global still holds its old value 361. The separately seeded actor primary and mirror retain 361. A subsequent original camera publication writes -1 to the global. Qwen4 predicted the two global values. The observed source of the behavior is the software tracker and publisher, independent of the model's speculation about the graphics pipeline.
