@@ -1079,6 +1079,8 @@ The next replay initializes the original packet arenas and render owners with su
 
 After the original vehicle culling routines, the primary viewport reaches the auxiliary packet path. The native queue publishes one mode-1 job with label 0x38c650, callback 0x1edd00 and the auxiliary viewport's selected descriptor. The queue sites and complete record agree across both replay paths. The checkpoint stops before texture binding and before the graphics worker drains the record.
 
+A separate worker control confirms that the queue starts with a pending job and a closed graphics gate. It explicitly calls the original signal helper that the display worker normally invokes after submission. The original graphics worker consumes the first auxiliary record, writes the packet address and mode-1 launch to VIF1, and advances the queue head to 1. A supplied GS completion signal reaches the original IRQ handler, which acknowledges CSR and IMR and restores the gate permit. Both replay paths agree. This isolated test stops with the display latch still clear and the native frame awaiting its later work.
+
 ### Vehicle camera entry and first lookup
 
 The vehicle camera's mode threshold uses the attached object's dimension. At the controlled boundary of 1000, regular vehicle-camera entry copies the tracker from the vehicle indexed by the actor, even when the attachment pointer refers to a different object. At 1001, the large-vehicle entry returns immediately and preserves the provisional camera ID. The replay tests the threshold with both a stale actor source and a supplied saved camera source. The actual mission 10 vehicle dimension remains outside this control.
