@@ -2861,6 +2861,17 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     run(0x2A2328, 0x27DCA8)
                     assert checksum_passes[-1] == (word(desc + 0x70), word(desc + 0x70))
                     assert string(archive_buffer) == b"CHARVIS"
+                    header_pos = archive_buffer
+                    for _ in range(9):
+                        assert string(header_pos) == b"CHARVIS"
+                        header_pos += 16 + word(header_pos + 8)
+                    assert bytes(cpu.mem_read(header_pos, 48)) == camera_headers[archive_sector][0]
+                    # Run the record loop from its first CHARVIS through the CAM_DAT stores.
+                    run(0x27DCA8, 0x27DCDC)
+                    assert get("s3") == header_pos
+                    run(0x27DCDC, 0x27E1C4)
+                    assert bytes(cpu.mem_read(cutscene + 0x1474, 8)) == bytes(cpu.mem_read(header_pos + 24, 8))
+                    assert word(ARRAY + 361*4) == 0
                     assert word(subject + 0x150) == word(0x38CED4) == 361
                     print("Campaign cutscene ID 11 kept all slots; ID 8 retired camera group 1 and reserved slot 0")
                     cpu.mem_unmap(arena, 0x800000)
