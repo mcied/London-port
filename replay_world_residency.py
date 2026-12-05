@@ -2314,6 +2314,31 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                             assert word(mover + 0x50) == 0 and word(collision + 0x20) == 362
                             # Detach looks up the cell from a different, embedded vehicle
                             # tracker. Keep the outer ID at 361 in all three trials.
+                            # One active animation channel, four frames, forward playback.
+                            channel = animation + 0xB0
+                            write(animation + 0x4C, 0)
+                            write(channel + 0x28, 0)
+                            write(channel + 0x2C, -1)
+                            write(channel + 0x388, 0)
+                            write(channel + 0x38, 0x3F800000)
+                            write(channel + 0x78, 0x40800000)
+                            write(channel + 0x98, 0xDB6000)
+                            write(0xDB6000, 0xDB6100)
+                            write(0xDB6100, 1)
+                            write(mover + 0x448, 0x3C7250)
+                            assert word(0x3C7250 + 0xAC) == 0x17A688
+                            write(0x3AED5C, 0xDB0000)
+                            cpu.mem_write(0xDB008B, bytes([1]))
+                            for mode, frame, prior, linked, stop_pc in (
+                                    (15, 2, 0.5, True, 0x17B648), (15, 3, 0.9, True, 0x17B644),
+                                    (15, 3, 0.75, False, 0x17B644), (16, 3, 0.75, True, 0x17B644)):
+                                write(mover + 0x1CC, hit_object if linked else 0)
+                                write(mover + 0x50, mode)
+                                cpu.mem_write(channel + 0x48, struct.pack("<f", frame))
+                                cpu.mem_write(mover + 0x36C, struct.pack("<f", prior))
+                                run(0x17B530, stop_pc, s2=mover, sp=STACK)
+                                assert word(mover + 0x1CC) == (hit_object if linked else 0)
+                            write(mover + 0x50, 15)
                             for embedded in (361, 362, 0):
                                 write(mover + 0x1CC, hit_object)
                                 write(mover + 0xE8, 361)
@@ -2322,7 +2347,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                                 cpu.mem_write(0xDA8000, struct.pack("<4f", *source_pos, 1))
                                 write(hit_object + 0x54, 0x3C8DE8)
                                 call(0x1C1FB8, a0=hit_object + 0x30, a1=0xDA8000, a2=embedded)
-                                run(0x17A738, 0x17A740, s0=mover, sp=STACK)
+                                run(0x17B530, 0x17A740, s2=mover, sp=STACK)
                                 cell = 361 if embedded == 361 else 0
                                 assert word(mover + 0x1CC) == 0 and word(hit_object + 0x20) == 361
                                 assert word(hit_object + 0x50) == embedded
@@ -2801,6 +2826,41 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     # The next frame enters phase 2 with camera ID 361 still cached.
                     run(0x29A188, 0x2FFA70, sp=STACK, s6=0x3B0000, s5=0x3A0000, s2=0)
                     assert get("ra") == 0x2982D8 and word(ARRAY + 361*4) == 0
+                    assert word(subject + 0x150) == word(0x38CED4) == 361
+                    # Resume at the filename branch with a supplied cutscene object. The prior
+                    # view stops at effects cleanup; this control covers the separate archive read.
+                    cutscene = 0xC90000
+                    run(0x2983B4, 0x27DBE0, sp=STACK, s0=0x3B0000, s1=0x3B0000,
+                        s4=0x3B0000, v0=cutscene)
+                    assert string(get("a1")) == b"cutseq/mark7/xmlpack.bin" and get("a2") == 8
+                    # Requests need their own 64-entry rings in this isolated fixture.
+                    frame_context = cpu.context_save()
+                    write(0x3AD030, arena + 0x710000)
+                    write(0x3AD034, arena + 0x714000)
+                    call(0x2A0678)
+                    write(0x3ACC0C, 16)
+                    cpu.context_restore(frame_context)
+                    run(0x27DBE0, 0x29DDB0)
+                    archive_size = get("a1")
+                    assert get("a0") == 64 and 0 < archive_size < 0x100000
+                    archive_buffer = arena + 0x600000
+                    run(get("ra"), 0x2A2328, v0=archive_buffer)
+                    desc = sends[-1][0]
+                    archive_sector = word(desc + 0x64)
+                    assert (word(desc + 0x68), word(desc + 0x6C)) == (archive_size, archive_buffer)
+                    assert camera_headers[archive_sector][1:] == (archive_size, word(desc + 0x70))
+                    archive_reply = word(desc + 0x60)
+                    if pfs_iop:
+                        PfsWorker(iso, cpu, PACK // 2048).deliver(desc, archive_reply)
+                    else:
+                        with iso.open("rb") as disc:
+                            disc.seek(PACK + archive_sector*2048)
+                            cpu.mem_write(archive_buffer, disc.read(archive_size))
+                        write(archive_reply + 0x40, 0)
+                        write(archive_reply + 0x44, 0)
+                    run(0x2A2328, 0x27DCA8)
+                    assert checksum_passes[-1] == (word(desc + 0x70), word(desc + 0x70))
+                    assert string(archive_buffer) == b"CHARVIS"
                     assert word(subject + 0x150) == word(0x38CED4) == 361
                     print("Campaign cutscene ID 11 kept all slots; ID 8 retired camera group 1 and reserved slot 0")
                     cpu.mem_unmap(arena, 0x800000)
