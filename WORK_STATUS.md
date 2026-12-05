@@ -95,3 +95,48 @@ The local workbench keeps the trace receipts, source snapshots and prototype ass
 3. For any inspection plugin task, start an issue with ownership and use an independently authored test fixture.
 
 Use the issue or PR for work in progress. Record the last pushed commit, what works, what failed and the next action before switching agents.
+
+## World streaming checkpoint — cells 360 and 361
+
+On Fedora, a bounded replay of the US executable kept cell 360 resident and observed the original lookup for 361 return zero at request acceptance, zero at transfer completion, a nonzero object pointer after publication, and zero after the retirement store. This is a reproducible instruction-level experiment with a supplied device reply. A portal crossing on a live PS2 has yet to be observed.
+
+### Disc and portal evidence
+
+| Local input | Bytes | SHA-256 |
+| --- | ---: | --- |
+| SCUS_971.33 | 3101036 | edd1a6b6472edca3b481eb17683ecf81aaac29c7248ab3b91b24389392e46afb |
+| cell_360.bin | 32560 | 86d7467db5881650ea6a39ed6ab49047a26f901e030611503ff7512c71614752 |
+| cell_361.bin | 28912 | 72bc52002f0ee9f4c8908551c3f8961ad3cab0fc99e5aa120d794d11c83aaa92 |
+
+The offsets below are relative to each extracted cell. Cell 360's second portal starts at 0x60, names 361 at 0x64, and holds four 16-byte vertices at 0x70. Cell 361's first portal starts at 0x10, names 360 at 0x14, and holds the same four vertex records in reverse order at 0x20. This identifies the shared boundary independently of the loader.
+
+The numeric bigfiles directory begins at PAK header offset 0xF30. Its first valid filename number is 1. The first 12-byte entry at PAK offset 0x3AF48 gives size 0x7FEB0 and relative sector 0x14C24. With 2048-byte sectors and PACK_EE.PAK beginning at ISO offset 1904394240, that sector starts at ISO offset 2078531584. The replay reads that complete group and checks that its leading bytes are cell 361 immediately followed by cell 360. The request unit here is bigfiles/1.big, not an individual cell. Physical file order alone does not establish gameplay load order.
+
+### Instructions and observed states
+
+- **Initialize and query.** The header receives its count at 0x26DE04 and entry-array pointer at 0x26DE10. The loop's delay-slot store at 0x26DE38 clears each entry before 0x26DE3C publishes the table header pointer at 0x0038A9B4. Lookup at 0x206688 bounds-checks the signed ID and returns array[id] through the return delay slot at 0x2066C8. Cell 361 is at array offset 0x5A4. The replay first poisons all 512 test entries and verifies the original loop zeroed them.
+- **Request.** Starting at 0x26E050 with group ID 1, the original code selects the empty request slot at 0x003A44D8. At 0x26E128 it calls 0x2A69C8 with the group path, buffer, 0x80000 maximum size, callback 0x26DEB8 and slot pointer. On a supplied success, 0x26E134 stores the group tag and 0x26E170 records state 4.
+- **Transfer completion.** The harness copies the real group bytes into the requested buffer and invokes the captured callback. Original stores at 0x26DEC0, 0x26DEC4 and 0x26DECC record the buffer, state 5 and byte count respectively. The consumer copies these to its cursor and remaining-count fields at 0x270210 and 0x27021C, and writes state 6 at 0x270328.
+- **Publication.** The original fileEnd scan obtains ID 361 from the archive header at 0x2743FC–0x274400. The parser advances past exactly 28912 bytes. The consumer reloads the object ID and entry array at 0x270294–0x2702A0. The store at 0x2702A8, in the delay slot of a call, first makes the object visible to the lookup in this replay.
+- **Retirement control.** A separate invocation of the removal block writes zero at 0x270500. Another clear site is visible at 0x205450. The experiment exercises the first store independently; it does not establish the scheduling decision that retires this cell during play.
+
+| Observation | Request state | Entry 361 and original lookup result |
+| --- | ---: | --- |
+| Initialized; neighboring cell 360 seeded | 0 | 0 |
+| Read accepted, no callback | 4 | 0 |
+| Completion callback received | 5 | 0 |
+| Consumer staged parse, no publication | 6 | 0 |
+| Original publication store executed | 6 | 0x00B30000 |
+| Separate retirement control | 6 | 0 |
+
+### Reproduction and boundary
+
+Use prepare_streaming_inputs.py as described in WORLD_STREAMING_HANDOFF.md. With Python 3 and unicorn==2.1.4, run the following against the same local disc and extracted inputs.
+
+```text
+python replay_world_residency.py "/path/to/disc.iso" "/path/to/streaming-inputs"
+```
+
+The replay uses original ELF instructions for the listed state changes. Supplied inputs include an empty request slot, resident-table capacity, heap and stack backing, a pre-existing cell 360 pointer (0x00B40100), group 1 as the request candidate, an accepted asynchronous call, and device delivery of the group bytes. The host models string formatting and comparison. It implements the low scalar lanes of EE quadword saves/restores and one EE multiply, skips per-chunk asset construction, and returns from three prepublication helpers. The object address 0x00B30000 is test allocator output. The earlier mode0 fixture addresses are not required. Ghidra imported the ELF as MIPS little-endian; generic MIPS decoding does not cover all Emotion Engine instructions.
+
+**Next trace:** capture the original scheduler choosing the group from a real camera/player position and the actual I/O worker invoking its callback. Then remove the per-chunk and prepublication helper substitutions and exercise retirement from its caller. The shared group's layout makes it important to distinguish crossing a portal from issuing a new disk read.
