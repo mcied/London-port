@@ -96,6 +96,8 @@ The original primary camera dispatcher now selects its active light, configures 
 
 The active light pass now queues its packet, reaches the attached player-model draw call, and returns through light resolve to the primary framebuffer job. The attached draw registry is empty in this fixture. The original primary owner constructs 17 initialized render passes. Original cell flags select an active scene-effect path. A separate no-effect control returns from the first primary pass and queues its packet with empty adapter input. Active-effect drawing, full drawable admission, and frame acknowledgement remain open.
 
+The mode0 replay now follows the active scene effect through the original texture upload and rotation helpers. Its rotation matches an independent calculation, and the original code queues the effect preparation, effect draw, and first primary pass. Seven subsequent primary passes publish slots 14–20 in order 10, 1, 2, 5, 8, 11, 7. The trace reaches the original actor-band entry with the primary camera and model selector zero. Actor XYZ and the protected bank still match the preceding checkpoint. The blank texture, empty geometry adapters, and modeled device replies limit this to a queue and control-flow proof.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
