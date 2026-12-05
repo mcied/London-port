@@ -141,6 +141,14 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
         offset = pc - 0x100000
         assert struct.unpack_from("<I", text, offset)[0] == original
         struct.pack_into("<I", text, offset, (original & ~0x3F) | 0x0D)
+    # EE SQRT.S reads Ft. At the normalization RSQRT.S site Fs is
+    # the constant 1 and Ft is the nonzero squared length. For these
+    # finite, nonnegative operands generic unary operations use Fs.
+    for pc, original, unary in ((0x137874, 0x46040016, 0x46002016),
+                                (0x1378A8, 0x460D0344, 0x46006B44)):
+        offset = pc - 0x100000
+        assert struct.unpack_from("<I", text, offset)[0] == original
+        struct.pack_into("<I", text, offset, unary)
     cpu.mem_write(0x100000, bytes(text))
 
     def get(name):
@@ -306,6 +314,13 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
         elif pc == 0x30D770 and get("ra") == 0x1378DC:
             # Orientation is outside the cell trace; the following EE stores
             # still write all three position components used by traversal.
+            direction = xyz(get("sp"))
+            dx, dy, dz = direction
+            length = math.hypot(dx, dy, dz)
+            assert length == 0 or math.isclose(length, 1.0, abs_tol=2e-6)
+            pitch, yaw = struct.unpack("<2f", uc.mem_read(get("sp") + 0x10, 8))
+            assert math.isclose(pitch, math.atan2(dy, math.hypot(dx, dz)), abs_tol=1e-5)
+            assert math.isclose(yaw, -math.atan2(dx, dz), abs_tol=1e-5)
             uc.mem_write(get("a0"), identity)
             put(pc=0x1378E8)
         elif pc == 0x1F1890 and get("ra") == 0x139938:
@@ -893,6 +908,75 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     assert bytes(cpu.mem_read(subject + 0x140, 16)) == goal
             cpu.hook_del(watch)
             print("One camera movement crossed 361–360–359 in both directions; missing cells preserved the starting tracker")
+            # Axis-aligned fixture for exactly representable distances and two
+            # intersected quads at distinct depths. Movement and VU tests are original.
+            fixture = 0xCAB000
+            cells = (7002, 7001, 7000)
+            cell_a, cell_b, cell_c = (fixture + i*0x20 for i in range(3))
+            near, far, back = (fixture + 0x100 + i*0x50 for i in range(3))
+            hit = fixture + 0x200
+            for i, obj in zip(cells, (cell_a, cell_b, cell_c)):
+                assert word(ARRAY + i*4) == 0
+                write(obj, i)
+                write(obj + 4, 0)
+                write(ARRAY + i*4, obj)
+            for portal, x, dest in [(near, 2, cells[1]), (far, 0, cells[2]), (back, 1, cells[0])]:
+                write(portal + 4, dest)
+                write(portal + 0xC, 0)
+                for j, (y, z) in enumerate([(-4, -4), (4, -4), (4, 4), (-4, 4)]):
+                    cpu.mem_write(portal + 0x10 + j*16, struct.pack("<4f", x, y, z, 1))
+
+            def inspect_hit(start_x, end_x, first, second, chosen, normal_x=1):
+                write(cell_a + 4, first)
+                write(first + 0xC, second)
+                if second:
+                    write(second + 0xC, 0)
+                cpu.mem_write(points, struct.pack("<4f", start_x, 0, 0, 1))
+                cpu.mem_write(points + 16, struct.pack("<4f", end_x, 0, 0, 1))
+                call(0x206410, a0=points, a1=points + 16, a2=cell_a, a3=hit)
+                assert word(hit) == int(bool(chosen)) and word(hit + 8) == chosen
+                other = word(ARRAY + word(chosen + 4)*4) if chosen else cell_a
+                assert get("v0") == word(hit + 4) == other
+                if chosen:
+                    assert abs(xyz(hit + 16)[0] - (xyz(chosen + 0x10)[0] - normal_x*0.1)) < 0.00001
+
+            inspect_hit(4, -1, far, near, far)
+            inspect_hit(4, -1, near, far, near)
+            for start_x, end_x, chosen in [(1, 0, 0), (0, 0, 0), (0, -1/32, far),
+                                           (1/32, -1/32, far), (-1/32, 1/32, 0), (-1/32, 0, 0)]:
+                inspect_hit(start_x, end_x, far, 0, chosen)
+
+            # Reversing the vertex winding reverses which crossing direction
+            # qualifies. Restore it for the revisit control below.
+            quad = bytes(cpu.mem_read(far + 0x10, 64))
+            cpu.mem_write(far + 0x10, b"".join(quad[j:j+16] for j in (48, 32, 16, 0)))
+            inspect_hit(-1/32, 1/32, far, 0, far, normal_x=-1)
+            inspect_hit(-1, 0, far, 0, 0, normal_x=-1)
+            cpu.mem_write(far + 0x10, quad)
+            # A missing first neighbor still reports the hit and returns zero.
+            write(ARRAY + cells[2]*4, 0)
+            inspect_hit(4, -1, far, near, far)
+            write(ARRAY + cells[2]*4, cell_c)
+
+            # Re-enter the first cell through another directed plane. The near
+            # plane is now behind the advancing segment, so the far one wins.
+            write(cell_a + 4, near)
+            write(near + 0xC, far)
+            write(cell_b + 4, back)
+            cpu.mem_write(points, struct.pack("<4f", 4, 0, 0, 1))
+            cpu.mem_write(points + 16, struct.pack("<4f", -1, 0, 0, 1))
+            call(0x1C1FB8, a0=probe, a1=points, a2=cells[0])
+            visited_planes = []
+            def note_portal_cell(_uc, _pc, _size, _data):
+                visited_planes.append(word(get("a2")))
+            trace = cpu.hook_add(UC_HOOK_CODE, note_portal_cell, begin=0x206410, end=0x206410)
+            call(0x1C20B8, a0=probe, a1=probe, a2=points + 16)
+            cpu.hook_del(trace)
+            assert get("v0") == 1 and word(probe + 0x20) == cells[2]
+            assert visited_planes == [cells[0], cells[1], cells[0], cells[2]]
+            for i in cells:
+                write(ARRAY + i*4, 0)
+            print("Portal traversal selected the first qualifying plane and revisited a cell through a different plane")
             # Same-side and outside-the-quad segments must keep the source cell.
             edge = delta(corners[1], corners[0])
             cases = ((360, 361, 1, 0, -4), (361, 360, -1, 0, -4),
@@ -1402,6 +1486,29 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                             write(0x3A9A00, 2)
                             run(0x2710E0, 0x26F1E0, ra=RETURN)
                             assert get("a0") == expected_group and get("a1") == actual
+                            # The streamer's live heading uses the active look point.
+                            # The disc shot supplies a different look direction here.
+                            source, look = xyz(subject + 0x100), xyz(subject + 0x120)
+                            shot, aim = xyz(subject + 0x300), xyz(subject + 0x30C)
+                            displayed = xyz(target + 0xB0)
+                            yaw = struct.unpack("<f", struct.pack("<I", cpu.reg_read(reg.UC_MIPS_REG_F12)))[0]
+                            assert math.isclose(yaw, math.atan2(look[2]-source[2], look[0]-source[0]), abs_tol=1e-6)
+                            assert abs(yaw - math.atan2(aim[2]-shot[2], aim[0]-shot[0])) > 0.5
+
+                            # Repeat the same tick's selector with only the active
+                            # look point rotated from +X to +Z after the camera event.
+                            cpu.mem_write(0x100000, state)
+                            cpu.context_restore(registers)
+                            high_lanes[:] = lanes
+                            write(0x3A442C, 1)
+                            write(0x3A4330, 2)
+                            write(0x3A9A00, 2)
+                            cpu.mem_write(subject + 0x120, struct.pack("<3f", source[0], source[1], source[2]+16))
+                            run(0x2710E0, 0x26F1E0, ra=RETURN)
+                            rotated = struct.unpack("<f", struct.pack("<I", cpu.reg_read(reg.UC_MIPS_REG_F12)))[0]
+                            assert math.isclose(rotated, math.pi/2, abs_tol=1e-6)
+                            assert get("a0") == expected_group and get("a1") == actual
+                            assert (xyz(subject + 0x300), xyz(subject + 0x30C), xyz(target + 0xB0)) == (shot, aim, displayed)
                             cpu.mem_write(0x100000, state)
                             cpu.context_restore(registers)
                             high_lanes[:] = lanes
