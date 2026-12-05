@@ -3037,7 +3037,58 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     assert word(0x38CED4) == 361
                     call(0x213988, a0=subject)
                     assert word(0x38CED4) == 0xFFFFFFFF and word(ARRAY + 361*4) == 0
+                    # The restored default mode's update at 13a940 is a no-op. The common
+                    # camera tick copies its base tracker, then validates both source IDs.
+                    assert word(subject + 0x1B0) == default_mode
+                    assert word(word(default_mode + 0x50) + 0x24) == 0x13A940
+                    assert word(actor + 0xE8) == word(tracker + 0x20) == 361
+                    write(subject, 1)
+                    write(subject + 0x2C0, 0)
+                    cpu.mem_write(subject + 0xE0, bytes(cpu.mem_read(points, 16)))
+                    for base_cell, expected_camera_id in ((361, 0xFFFFFFFF), (actor_cell, actor_cell)):
+                        call(0x1C1FB8, a0=subject + 0x10, a1=points, a2=base_cell)
+                        reads = []
+                        def observe_lookup(_uc, _pc, _size, _data):
+                            reads.append(get("a0"))
+                        watch = cpu.hook_add(UC_HOOK_CODE, observe_lookup, begin=0x206688, end=0x206688)
+                        run(0x139140, 0x13A940, a0=subject, sp=STACK, ra=RETURN)
+                        assert get("a0") == default_mode and get("a1") == subject
+                        run(0x13A940, RETURN)
+                        cpu.hook_del(watch)
+                        assert word(subject + 0x110) == base_cell
+                        assert reads == ([361] if base_cell == 361 else [actor_cell, actor_cell]), reads
+                        call(0x213988, a0=subject)
+                        assert word(subject + 0x150) == word(0x38CED4) == expected_camera_id
+                        assert word(actor + 0xE8) == word(tracker + 0x20) == 361
+                    print(f"Default camera rejected retired 361 and republished its own resident source {actor_cell}")
                     print("Phase 4 skipped camera publication while held; the release control republished retired cell 361")
+                    # The mission initializer has two source paths ahead of its mode switch.
+                    # Save a real camera tracker through the store sequence in cutscene teardown.
+                    call(0x1C1FB8, a0=subject + 0x10, a1=points, a2=actor_cell)
+                    run(0x27E704, 0x27E760, sp=STACK, t0=0x3B0000, v1=context, s0=0x3A0000)
+                    assert word(0x3AAE00) == actor_cell and word(0x3AAE20) == 1
+                    # Keep the context actor in retired cell 361 with a different resident mirror.
+                    write(actor + 0xE8, actor_cell)
+                    assert word(context + 0x10) == actor and word(tracker + 0x20) == 361
+                    for saved_flag, allow_saved, source_id in ((0, 1, 361), (1, 0, 361), (1, 1, actor_cell)):
+                        write(0x3AAE20, saved_flag)
+                        write(0x3AAE24, allow_saved)
+                        run(0x296C94, 0x13AC58 if saved_flag and allow_saved else 0x170DE8,
+                            sp=STACK, s3=owner)
+                        if saved_flag and allow_saved:
+                            assert (get("a0"), get("a1"), get("a2")) == (subject, 0x3AADF0, actor_cell)
+                            run(0x13AC58, 0x296D10)
+                        else:
+                            assert get("a0") == actor
+                            run(0x170DE8, 0x1C20B8)
+                            assert get("a0") == get("a1") == subject + 0x10
+                            assert word(subject + 0x30) == 361
+                            run(0x1C20B8, 0x296D90)
+                            assert get("v0") == 0
+                            run(0x296D90, 0x296D9C)
+                        assert word(subject + 0x30) == word(subject + 0x110) == source_id
+                        assert word(tracker + 0x20) == 361 and word(actor + 0xE8) == actor_cell
+                    print(f"Mission setup copied retired actor primary 361 or restored saved camera cell {actor_cell}")
                     print("Campaign cutscene ID 11 kept all slots; ID 8 retired camera group 1 and reserved slot 0")
                     cpu.mem_unmap(arena, 0x800000)
                     pool_limit = BUFFER
