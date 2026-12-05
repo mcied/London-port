@@ -100,6 +100,8 @@ The mode0 replay now follows the active scene effect through the original textur
 
 The fixture now dispatches all 17 primary passes, including the two environment-map passes and their preparation jobs. The original actor-band call traverses its empty registry, both shadow postpasses return, and the original 15-channel shadow owner constructor resolves an uninitialized state in the fixture. The trace reaches the next effect helper at 0x21A080 with producer 36 and consumer 6. Actor XYZ and the protected bank match the earlier checkpoint. Pixel output and populated draw adapters still need separate verification.
 
+The mode0 trace now completes the original primary renderer and returns to its frame callback at 0x21427C. The final scene effect, camera commands and overlay publish slots 36–41. The verified replay carries both the earlier actor XYZ and the protected bank hash. A corrected allocator reply now returns guest pointers through v0 and asserts the shadow channel backing. The frame callback and worker acknowledgement remain the next boundaries.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
