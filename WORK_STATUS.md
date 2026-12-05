@@ -126,6 +126,8 @@ The bounded worker now consumes all 47 second-frame jobs in order, ending at con
 
 The third-frame neutral and held-right controls now diverge in original phase candidates, the cell-360 sweep delta and live actor position. Both sweeps return no contact for the tested scene. The original position command and live actor XYZ agree even though the entity position cache is identical between controls.
 
+The original third-frame collision now distinguishes near-face fraction zero, finite-time face contact at 0.9301597476 and separating or beyond-step controls. The finite-time fraction is reproduced independently with float32 operands, and original collision component responses agree within 0.002 source units. The controlled placements are explicitly authored and the replay remains bounded.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
