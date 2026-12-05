@@ -101,7 +101,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
         ins = struct.unpack_from("<I", text, pos)[0]
         opcode = ins >> 26
         pc = 0x100000 + pos
-        if scene and (0x1016CC <= pc <= 0x1016EC or
+        if scene and (0x1016CC <= pc <= 0x1016EC or 0x120B28 <= pc <= 0x120B68 or
                       0x30D688 <= pc <= 0x30D6C8 or 0x30D770 <= pc <= 0x30D794 or
                       0x206394 <= pc <= 0x2063F0 or 0x1CB4B8 <= pc <= 0x1CB584) and opcode in (0x12, 0x36, 0x3E):
             portal_ops[pc] = ins
@@ -128,6 +128,9 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
     for pc, original in (
         (0x13973C, 0x46000824),  # camera motion sample
         (0x1B265C, 0x460000A4),  # waypoint source cell
+        (0x266FE8, 0x46000824),  # vehicle impact sound and math helpers
+        (0x30A608, 0x46006024),
+        (0x30B0B4, 0x46006024),
         (0x26E200, 0x46000064),  # bearing in 4096 units per turn
         (0x26F328, 0x46000064),  # camera heading
         (0x26F6CC, 0x46000064),  # distance to a streaming candidate
@@ -143,11 +146,22 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
         offset = pc - 0x100000
         assert struct.unpack_from("<I", text, offset)[0] == original
         struct.pack_into("<I", text, offset, (original & ~0x3F) | 0x0D)
-    # EE SQRT.S reads Ft. At the normalization RSQRT.S site Fs is
+    # EE SQRT.S reads Ft. At the replayed normalization RSQRT.S sites Fs is
     # the constant 1 and Ft is the nonzero squared length. For these
     # finite, nonnegative operands generic unary operations use Fs.
     for pc, original, unary in ((0x137874, 0x46040016, 0x46002016),
-                                (0x1378A8, 0x460D0344, 0x46006B44)):
+                                (0x1378A8, 0x460D0344, 0x46006B44),
+                                (0x1693D8, 0x4603A816, 0x46001816),
+                                (0x1696E0, 0x46030016, 0x46001816),
+                                (0x16978C, 0x46030016, 0x46001816),
+                                (0x169808, 0x46030016, 0x46001816),
+                                (0x1698D4, 0x4603B016, 0x46001816),
+                                (0x1699C4, 0x4603B016, 0x46001816),
+                                (0x2580EC, 0x46140504, 0x4600A504),
+                                (0x263354, 0x46030584, 0x46001D84),
+                                (0x2633BC, 0x46030016, 0x46001816),
+                                (0x263414, 0x46030016, 0x46001816),
+                                (0x2634B0, 0x46060016, 0x46003016)):
         offset = pc - 0x100000
         assert struct.unpack_from("<I", text, offset)[0] == original
         struct.pack_into("<I", text, offset, unary)
@@ -236,6 +250,9 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                 if rt:
                     uc.reg_write(reg.UC_MIPS_REG_0 + rt, low)
                     high_lanes[rt] = high
+            elif ins == 0x48A20800:  # QMTC2 v0, vf1 at 0x120b58.
+                low = uc.reg_read(reg.UC_MIPS_REG_2)
+                portal_vu.vf[1][:] = struct.unpack("<4f", struct.pack("<QQ", low, high_lanes[2]))
             else:
                 portal_vu.execute(uc, ins)
             return
@@ -2001,27 +2018,29 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     added = publications[lengths2[0]:]
                     assert len(added) == 17 and added[:4] == [364, 572, 363, 362]
                     assert all(word(ARRAY + cell*4) for cell in expected + added)
-                    # Execute the follow-actor queue producer before retirement, while the
-                    # controlled target's primary mirror is 361 and the follower is in 362.
-                    follower, follower_tracker = 0xCCD000, 0xCCE000
+                    # Queue opposite directions through the native follow-actor producer
+                    # while both cells exist. Each follower starts from its own primary.
                     followed, followed_tracker = 0xCCF000, 0xCCFC00
                     write(context + 0x10, followed)
                     write(followed + 0x288, followed_tracker)
-                    write(followed + 0xE8, 361)
-                    route_ground = (source_pos[0], source_pos[1]-75, source_pos[2])
-                    cpu.mem_write(followed + 0x330, struct.pack("<4f", *route_ground, 1))
-                    write(follower + 0x288, follower_tracker)
-                    write(follower_tracker + 0x24, 0x3C8DE8)
-                    call(0x1C1FB8, a0=follower_tracker, a1=points + 16, a2=362)
-                    write(follower + 0xE8, 362)
-                    write(follower + 0xEC, 362)
-                    write(follower + 0x530, -1)
-                    write(follower + 0x74, 1)
-                    cpu.mem_write(follower + 0x330, struct.pack("<4f", route_ground[0]+60, *route_ground[1:], 1))
-                    run(0x1B19D8, 0x1B1A54, a0=follower, sp=STACK, ra=RETURN)
-                    run(0x1B1F30, 0x1B2154, t1=0x3B0000)
-                    assert word(follower + 0x860) == 1
-                    assert bytes(cpu.mem_read(follower + 0x540, 16)) == struct.pack("<4f", *route_ground, 361)
+                    followers = ((0xCCD000, 0xCCE000, 362, 361, source_pos),
+                                 (0xCD0000, 0xCD1000, 361, 362, target_pos))
+                    for follower, follower_tracker, source, dest, pos in followers:
+                        ground = (pos[0], pos[1]-75, pos[2])
+                        write(followed + 0xE8, dest)
+                        cpu.mem_write(followed + 0x330, struct.pack("<4f", *ground, 1))
+                        write(follower + 0x288, follower_tracker)
+                        write(follower_tracker + 0x24, 0x3C8DE8)
+                        call(0x1C1FB8, a0=follower_tracker, a1=points + (16 if source == 362 else 0), a2=source)
+                        write(follower + 0xE8, source)
+                        write(follower + 0xEC, source)
+                        write(follower + 0x530, -1)
+                        write(follower + 0x74, 1)
+                        cpu.mem_write(follower + 0x330, struct.pack("<4f", ground[0]+60, *ground[1:], 1))
+                        run(0x1B19D8, 0x1B1A54, a0=follower, sp=STACK, ra=RETURN)
+                        run(0x1B1F30, 0x1B2154, t1=0x3B0000)
+                        assert word(follower + 0x860) == 1
+                        assert bytes(cpu.mem_read(follower + 0x540, 16)) == struct.pack("<4f", *ground, dest)
                     def seed_camera_from_actor(position):
                         mode = 0xCEEC00
                         write(context + 0x10, mover)
@@ -2086,21 +2105,23 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         call(0x213988, a0=subject)
 
                     assert word(ARRAY + 362*4) == 0 and word(ARRAY + 361*4)
-                    # Move the follower inside the consumption threshold with its primary
-                    # ID still stale. Keep the actual queue entry written before retirement.
-                    assert word(follower_tracker + 0x20) == word(follower + 0xE8) == 362
-                    write(follower + 0x54, 1)
-                    write(follower + 0x74, 1)
-                    write(follower + 0x864, 1)
-                    cpu.mem_write(follower + 0x330, struct.pack("<4f", *route_ground, 1))
-                    run(0x1B19D8, 0x1B1A54, a0=follower, sp=STACK, ra=RETURN)
-                    run(0x1B25C4, 0x1B26EC)
-                    assert word(follower_tracker + 0x20) == word(follower + 0xE8) == 361
-                    assert word(follower + 0xEC) == 362 and word(follower + 0x860) == 0
-                    # The collision-checked enqueue helper rejects a request originating
-                    # from the retired cell even with the same resident target.
-                    write(follower + 0xE8, 362)
-                    call(0x1B2AD8, a0=follower, a1=followed + 0x330, a2=361, sp=STACK)
+                    # On arrival both directions consume their original waypoint. The
+                    # traversal fails only for the follower whose destination has retired.
+                    for follower, follower_tracker, source, dest, pos in followers:
+                        assert word(follower_tracker + 0x20) == word(follower + 0xE8) == source
+                        write(follower + 0x54, 1)
+                        write(follower + 0x864, 1)
+                        cpu.mem_write(follower + 0x330, struct.pack("<4f", pos[0], pos[1]-75, pos[2], 1))
+                        run(0x1B19D8, 0x1B1A54, a0=follower, sp=STACK, ra=RETURN)
+                        run(0x1B25C4, 0x1B2698)
+                        assert get("v0") == int(dest == 361)
+                        run(0x1B2698, 0x1B26EC)
+                        assert word(follower_tracker + 0x20) == word(follower + 0xE8) == dest
+                        assert word(follower + 0xEC) == source
+                        assert word(follower + 0x860) == word(follower + 0x864) == 0
+                    # The second follower's primary is now stale. A collision-checked
+                    # enqueue to the first follower's resident position still fails.
+                    call(0x1B2AD8, a0=follower, a1=followers[0][0] + 0x330, a2=361, sp=STACK)
                     assert get("v0") == 0 and word(follower + 0x860) == 0
                     publish_camera()
                     assert word(0x38CED4) == word(subject + 0x150) == 362
@@ -2162,6 +2183,37 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         high_lanes[:] = reset_lanes
                     del before_reset
 
+                    # Dispatch the vehicle impact reaction using a controlled contact.
+                    # Preserve the retirement fixture for the independent update guard.
+                    before_impact = bytes(cpu.mem_read(0x100000, 0xD00000))
+                    before_regs, before_lanes = cpu.context_save(), high_lanes.copy()
+                    hit_object, hit_transform, hit_state = 0xDA0000, 0xDA1000, 0xDA2000
+                    write(mover + 0x10, -1)
+                    write(mover + 0x50, 0)
+                    write(mover + 0x6C, 0)
+                    write(mover + 0x74, 1)
+                    write(mover + 0x1CC, 0)
+                    write(collision + 0x20, 362)
+                    write(collision + 0xA4, hit_object)
+                    write(collision + 0xA8, 1)
+                    write(hit_object + 0x70, 0x3F800000)
+                    write(hit_object + 0xF0, hit_transform)
+                    write(hit_object + 0xF4, hit_state)
+                    write(hit_state + 0xC24, 0xDA4000)
+                    write(0x39BDC0 + 0xAC, -1)  # Empty sound catalogue.
+                    write(collision + 0x58, 0)
+                    run(0x168924, 0x16892C, fp=mover, sp=STACK)
+                    assert word(mover + 0x50) == 0 and word(collision + 0x20) == 362
+                    write(collision + 0x58, 0x200)
+                    run(0x168924, 0x1692E4, fp=mover, sp=STACK)
+                    assert word(mover + 0x50) == 0x12 and word(collision + 0x20) == 362
+                    run(0x1692E4, 0x16A278)
+                    assert word(collision + 0x20) == 362
+                    run(0x16A278, 0x16A280)
+                    assert word(collision + 0x20) == word(mover + 0xE8) == word(mover + 0xEC) == 361
+                    cpu.mem_write(0x100000, before_impact)
+                    cpu.context_restore(before_regs)
+                    high_lanes[:] = before_lanes
                     # Re-run the original update guard on the same retired cell.
                     # The prologue sets fp=-1 at 0x17afb0.
                     run(0x17AFB0, 0x17AFB4)
