@@ -349,7 +349,8 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
         elif pc == 0x29DDB0 and get("ra") == 0x2A6B04:
             assert get("a0") == 64 and 0 < get("a1") < 0x20000
             put(v0=0xCB0000, pc=get("ra"))  # aligned mission payload backing
-        elif pc in (0x13C608, 0x13C60C, 0x13C76C, 0x13C788, 0x13CCE0, 0x13CCE8):
+        elif pc in (0x13C608, 0x13C60C, 0x13C76C, 0x13C788, 0x13CCE0, 0x13CCE8,
+                    0x13D488, 0x13D520, 0x13D524, 0x1CD450, 0x1CD454, 0x1CDD1C):
             # R5900 MIN.S/MAX.S in the car camera, with finite replay operands.
             ins = word(pc)
             assert ins >> 21 == 0x230 and ins & 63 in (0x28, 0x29)
@@ -3284,6 +3285,14 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                                 for offset in (0x170, 0x180, 0x198, 0x1A8):
                                     write(subject + offset, 0)
                                 building_camera = True
+                                if model_name != b"DDBUS":
+                                    # Initialize the regular camera's 64 angular samples using the
+                                    # original allocation sequence and its live input registers.
+                                    entry_regs = cpu.context_save()
+                                    run(0x1402C0, 0x14038C, v0=0x35DE58, v1=0x35DE60, a1=0x360000,
+                                        a0=8, t0=64, t4=8)
+                                    cpu.context_restore(entry_regs)
+                                    assert word(0x35DE58) == 64 and word(0x35DE5C)
                                 run(get("pc"), 0x13B3B0)
                                 assert (get("a0"), get("a1"), get("a2")) == (mode, subject, 1)
                                 run(0x13B3B0, 0x1C1F80)
@@ -3305,6 +3314,13 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                                 run(0x13BA50, 0x139A14)
                                 named = model_name == b"DDBUS"
                                 assert word(0x35DE2C) == int(named) and word(subject + 0x30) == 362
+                                if not named:
+                                    # Control dynamic traffic independently of resident cell geometry.
+                                    write(0x3AED5C, 0xD88000)
+                                    cpu.mem_write(0xD88000, bytes(34 * 0x100))
+                                    write(subject + 0x150, 362)
+                                    write(0x38CED4, 362)
+                                    assert word(subject + 0x130) == 1 and word(ARRAY + 362 * 4)
                                 run(0x139140, 0x13C5A8, a0=subject, sp=STACK, ra=RETURN)
                                 if named:
                                     # Keep the same missing vehicle ID and vary only the
@@ -3375,6 +3391,33 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                                 assert word(move_target + 0x20) == lookup_id
                                 assert word(subject + 0x30) == word(subject + 0x110) == 362
                                 assert word(subject + 0x150) == rendered_before
+                                run(move_return, 0x13D734)
+                                assert get("s2") == subject + 0x10 and get("a1") == move_target
+                                run(0x13D734, 0x13D744)
+                                assert word(subject + 0x30) == lookup_id
+                                run(0x13D744, 0x13D74C)
+                                assert get("v0") == int(lookup_id != 361)
+                                run(0x13D74C, 0x13D758)
+                                assert word(subject + 0x30) == word(subject + 0x110) == lookup_id
+                                assert word(subject + 0x150) == word(0x38CED4) == 362
+                                run(0x13D758, 0x1394FC)
+                                assert get("a0") == lookup_id
+                                if lookup_id == 361:
+                                    run(0x1394FC, 0x139548)  # The failed base lookup skips publication.
+                                    rendered_id = 362
+                                else:
+                                    run(0x1394FC, 0x139534)
+                                    assert get("a0") == lookup_id and word(subject + 0x150) == 362
+                                    run(0x139534, 0x1395F4)
+                                    run(0x1395F4, 0x1C1FF8)
+                                    assert (get("a0"), get("a1")) == (subject + 0x130, subject + 0xF0)
+                                    rendered_id = lookup_id
+                                run(get("pc"), RETURN)
+                                assert word(subject + 0x150) == rendered_id and word(0x38CED4) == 362
+                                run(0x213988, 0x2139FC, a0=subject, sp=STACK, ra=RETURN)
+                                assert get("v0") == rendered_id and word(0x38CED4) == 362
+                                run(0x2139FC, RETURN)
+                                assert get("v0") == word(0x38CED4) == rendered_id
                             pool_backing = vehicle_pool
                             cpu.mem_write(0x100000, mode_ram)
                             cpu.context_restore(mode_regs)
@@ -3394,6 +3437,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         high_lanes[:] = mode_lanes
                         del mode_ram
                     print("Missing vehicle camera moves preserved rendered cell 398. DDBUS recovery rendered 362.")
+                    print("Regular vehicle tick rendered 398 or retained 362. The gameplay reader then stored the rendered ID.")
                     print("DDBUS update recovered cell 362 from the vehicle pose only with an invalid tracker")
                     print("First vehicle tick looked up the updated vehicle ID or the preserved camera ID by mode")
                     print("Attached mode entry copied vehicle cell 362 at 1000; above 1000 it preserved the initial cell")
