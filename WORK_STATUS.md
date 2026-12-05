@@ -122,6 +122,8 @@ The bounded second-frame replay now finishes geometry classification (97 more di
 
 The populated second-frame primary callback now returns to the original outer frame after 127 byte-verified CPU copies. The original secondary and UI callbacks then publish the framebuffer job and frame marker. The bounded replay reaches the outer frame wait at 0x29A380 with consumer 44 and producer 91.
 
+The bounded worker now consumes all 47 second-frame jobs in order, ending at consumer/producer 91/91. The original clock then advances from 102 to 103 under one modeled tick, rotates to the retained display descriptor and releases the outer-frame wait. Hardware completions are modeled and destination pixel bytes remain unchanged.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
