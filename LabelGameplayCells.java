@@ -52,6 +52,7 @@ public class LabelGameplayCells extends GhidraScript {
         name(0x213988, "PublishGameplayCellID");
         name(0x26deb8, "OnGroupReadComplete");
         name(0x26e050, "RequestWorldGroup");
+        name(0x26e1b0, "ComputeStreamingBearingDifference");
         name(0x26f1e0, "SelectWorldGroupForStreaming");
         name(0x2703e8, "RetireWorldGroup");
     }
