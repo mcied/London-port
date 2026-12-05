@@ -291,3 +291,9 @@ The original campaign slot decoder and dispatch branch select cutseq/mark7/xmlpa
 ## Pause dispatch and camera removal
 
 Ghidra now recognizes the pause callback at 0x29a9b0. Registration puts it ahead of the camera event at priority zero, and repeating the registration consumes no additional entry. The replay holds input mask 0x800 with the normal update pointer installed. On the tenth dispatch the pause callback installs 0x29a808 and clears the normal update pointer. The camera callback still runs later in that event pass. In a separate pass with the camera removal flag set, the camera removes itself and returns its node to the free list. The pause callback remains reachable. Qwen4 predicted the ordering and duplicate-registration behavior. The dispatcher preloads the successor before the callback runs. All 24 configurations passed. The Ghidra project now has 7,606 functions with saved listings, covering 2,221,568 main-executable text bytes.
+
+## Recovered dispatch bodies
+
+RecoverGameplaySwitches.java expands three existing functions using checked jump-table slots and verified branch targets. The camera bootstrap at 0x2957e0 now decompiles into five cases, including allocation and registration of the gameplay camera in case 2. The 0x1812c8 and 0x251468 switches have nine and eight in-range slots. The EE replay checks every target and the out-of-range branches. Coverage is 2,222,380 of 2,309,500 text bytes across 7,606 functions with saved listings.
+
+A fourth dispatch at 0x272668 has five slots. Indices 0 and 4 both enter 0x2726bc, and index 5 takes the fallback. The Ghidra override experiment omitted case 4 from the pseudocode, so that override was discarded. The machine-code test for the alias remains. Qwen4 flagged the risk from counting unique targets but also incorrectly equated indices 0 and 1 in its summary. All 24 configurations passed.
