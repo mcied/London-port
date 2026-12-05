@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import math
 import struct
 from pathlib import Path
 
@@ -155,12 +156,48 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
     transform_copies = 0
     identity = struct.pack("<16f", *(float(i % 5 == 0) for i in range(16)))
 
+    def xyz(addr):
+        return struct.unpack("<3f", cpu.mem_read(addr, 12))
+
+    def delta(a, b):
+        return tuple(x - y for x, y in zip(a, b))
+
+    def cross(a, b):
+        x, y, z = a
+        u, v, w = b
+        return (y*w - z*v, z*u - x*w, x*v - y*u)
+
+    def dot(a, b):
+        return sum(x*y for x, y in zip(a, b))
+
     def hook(uc, pc, _size, _):
         nonlocal pool_backing, transform_copies
         if pc == stop:
             uc.emu_stop()
             return
         visited.add(pc)
+        # Vector-unit boundaries for the finite, nondegenerate portal fixtures.
+        # The EE chooses the actual winding before entering either vector block.
+        if pc in (0x206394, 0x2063B0):
+            vertices_base = get("s0") + 0x10
+            indices = (3, 0, 2) if pc == 0x206394 else (0, 1, 3)
+            a, b, c = (xyz(vertices_base + 16*i) for i in indices)
+            n = cross(delta(b, a), delta(c, a))
+            length = math.sqrt(dot(n, n))
+            uc.mem_write(get("s1"), bytes(uc.mem_read(vertices_base + 16*indices[0], 16)))
+            uc.mem_write(get("s2"), struct.pack("<4f", *(v / length for v in n), 0))
+            put(pc=0x2063F4)
+            return
+        if pc == 0x1CB4B8:
+            corners = [xyz(get("a0") + i*16) for i in range(4)]
+            normal, point = xyz(get("a1")), xyz(get("a2"))
+            mask = 0
+            for i, start in enumerate(corners):
+                edge = delta(corners[(i + 1) % 4], start)
+                if dot(cross(edge, normal), delta(point, start)) < 0:
+                    mask |= 1 << (4 + i)
+            put(v0=mask, pc=0x1CB58C)
+            return
         if pc in stack_wide:
             # Unicorn handles the lower 64 bits and the branch delay slot.
             ins = stack_wide[pc]
@@ -490,6 +527,64 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             write(0x3AED5C, 0xC90000)
             assert {0x29B01C, 0x29B028} <= visited
             assert transform_copies == 96
+            # Replay the subject update tail with the real group-1 portals resident.
+            subject, context, target = 0xCA0000, 0xCA1000, 0xCA2000
+            write(0x3AAE48, context)
+            write(context + 0xC, subject)
+            write(0x38CED8, 0)
+            write(subject + 0x154, 0x3C8DE8)
+            write(subject + 0x1B4, target)
+            write(subject + 0x2C0, 1)
+            write(0x35D708, 1)
+            corners = [struct.unpack_from("<3f", c360, i) for i in range(0x70, 0xB0, 16)]
+            center = tuple(sum(axis) / 4 for axis in zip(*corners))
+            normal = cross(delta(corners[0], corners[3]), delta(corners[2], corners[3]))
+            norm = math.sqrt(dot(normal, normal))
+            unit = tuple(x / norm for x in normal)
+            # Same-side and outside-the-quad segments must keep the source cell.
+            edge = delta(corners[1], corners[0])
+            cases = ((360, 361, 1, 0, -4), (361, 360, -1, 0, -4),
+                     (360, 360, 1, 0, 2), (360, 360, 1, 1, -4))
+            for source, dest, sign, edge_shift, end_distance in cases:
+                midpoint = tuple(c + edge_shift*e for c, e in zip(center, edge))
+                begin = tuple(c + sign*4*n for c, n in zip(midpoint, unit))
+                end = tuple(c + sign*end_distance*n for c, n in zip(midpoint, unit))
+                start_vec = struct.pack("<4f", *begin, 1)
+                end_vec = struct.pack("<4f", *end, 1)
+                cpu.mem_write(target + 0xB0, end_vec)
+                write(subject + 0xF0, 1)
+                write(subject + 0x110, source)
+                cpu.mem_write(subject + 0x100, start_vec)
+                run(0x1395EC, 0x1395FC, s2=subject, s3=subject + 0xF0)
+                assert word(subject + 0x150) == source and word(subject + 0x154) == 0x3C8DE8
+                call(0x213988, a0=subject)
+                assert word(0x38CED4) == source
+                run(0x1395FC, 0x139624, s2=subject, s0=subject + 0x130)
+                assert word(subject + 0x150) == dest and word(subject + 0x110) == source
+                assert bytes(cpu.mem_read(subject + 0x140, 16)) == end_vec
+                call(0x213988, a0=subject)
+                assert word(0x38CED4) == dest
+                if source != dest:
+                    prior_ram = bytes(cpu.mem_read(0x100000, 0xD00000))
+                    prior_cpu = cpu.context_save()
+                    prior_lanes = high_lanes.copy()
+                    cpu.mem_write(subject + 0x120, struct.pack("<4f", begin[0] + 16, *begin[1:], 1))
+                    write(0x3A442C, 1)
+                    write(0x3A4330, 2)
+                    write(0x3AE33C, 1)
+                    write(0x3A9A00, 2)
+                    run(0x2710E0, 0x26F1E0, ra=RETURN)
+                    assert get("a0") == 1 and get("a1") == dest
+                    assert word(0x3A4330) == 3
+                    cpu.mem_write(0x100000, prior_ram)
+                    cpu.context_restore(prior_cpu)
+                    high_lanes[:] = prior_lanes
+            for flag, ident in ((0, 361), (1, 0), (1, 0xFFFFFFFF)):
+                write(subject + 0x130, flag)
+                write(subject + 0x150, ident)
+                call(0x213988, a0=subject)
+                assert word(0x38CED4) == 0xFFFFFFFF
+            print("Gameplay subject traversed 360 -> 361 and 361 -> 360; published IDs verified")
             # Compare current-cell inputs against the same fully resident group.
             saved_ram = bytes(cpu.mem_read(0x100000, 0xD00000))
             saved_cpu = cpu.context_save()
