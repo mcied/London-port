@@ -101,7 +101,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
         ins = struct.unpack_from("<I", text, pos)[0]
         opcode = ins >> 26
         pc = 0x100000 + pos
-        if scene and (0x1016CC <= pc <= 0x1016EC or 0x120B28 <= pc <= 0x120B68 or
+        if scene and (0x102190 <= pc <= 0x102228 or 0x1016CC <= pc <= 0x1016EC or 0x120B28 <= pc <= 0x120B68 or
                       0x30D688 <= pc <= 0x30D6C8 or 0x30D770 <= pc <= 0x30D794 or
                       0x206394 <= pc <= 0x2063F0 or 0x1CB4B8 <= pc <= 0x1CB584) and opcode in (0x12, 0x36, 0x3E):
             portal_ops[pc] = ins
@@ -256,6 +256,11 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             elif ins == 0x48A20800:  # QMTC2 v0, vf1 at 0x120b58.
                 low = uc.reg_read(reg.UC_MIPS_REG_2)
                 portal_vu.vf[1][:] = struct.unpack("<4f", struct.pack("<QQ", low, high_lanes[2]))
+            elif ins & 0xFC0007FF == 0x4800033C:  # VMOVE selected vector lanes
+                ft, fs, mask = (ins >> 16) & 31, (ins >> 11) & 31, (ins >> 21) & 15
+                for lane in range(4):
+                    if mask & (8 >> lane):
+                        portal_vu.vf[ft][lane] = portal_vu.vf[fs][lane]
             else:
                 portal_vu.execute(uc, ins)
             return
@@ -2109,6 +2114,36 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         call(0x213988, a0=subject)
 
                     assert word(ARRAY + 362*4) == 0 and word(ARRAY + 361*4)
+                    # Fork the existing 362 -> 361 queue with a separate actor, tracker and
+                    # animation. Compare the two results of the segment-index check.
+                    alt, alt_tracker, alt_anim = 0xD10000, 0xD11000, 0xD12000
+                    original, original_tracker = followers[0][:2]
+                    cpu.mem_write(alt, bytes(cpu.mem_read(original, 0x900)))
+                    cpu.mem_write(alt_tracker, bytes(cpu.mem_read(original_tracker, 0x100)))
+                    cpu.mem_write(alt_anim, bytes(cpu.mem_read(animation, 0x7000)))
+                    write(alt + 0x288, alt_tracker)
+                    write(alt + 0x2C, alt_anim)
+                    write(alt + 0x864, 1)
+                    write(context + 0x10, alt)
+                    unchanged = bytes(cpu.mem_read(alt_tracker, 0x30))
+                    for segment_index in (-1, 0):
+                        run(0x1B19D8, 0x1B1A54, a0=alt, sp=STACK, ra=RETURN)
+                        run(0x1B28FC, RETURN, fp=segment_index, s7=alt + 0x270)
+                        assert word(alt + 0x860) == int(segment_index == -1)
+                        assert word(alt + 0xE8) == (362 if segment_index == -1 else 361)
+                        assert word(alt + 0xEC) == 362 and bytes(cpu.mem_read(alt_tracker, 0x30)) == unchanged
+                    mirrors = bytes(cpu.mem_read(alt + 0xE8, 8))
+                    write(STACK + 0xEC, alt + 0x350)
+                    run(0x168474, 0x1684E4, fp=alt, sp=STACK)
+                    assert word(alt + 0xE8) == word(alt + 0xEC) == word(alt_tracker + 0x20) == 362
+                    # In the alternative fork explicitly invoke reset before mirror refresh.
+                    cpu.mem_write(alt + 0xE8, mirrors)
+                    cpu.mem_write(alt + 0x350, struct.pack("<4f", *source_pos, 1))
+                    x, y, z = source_pos
+                    cpu.mem_write(alt_anim + 0x6D0, struct.pack("<4f", x, y-75, z, 1))
+                    call(0x1702D8, a0=alt, a1=0, sp=STACK)
+                    assert word(alt + 0xE8) == word(alt + 0xEC) == word(alt_tracker + 0x20) == 361
+                    write(context + 0x10, mover)
                     # On arrival both directions consume their original waypoint. The
                     # traversal fails only for the follower whose destination has retired.
                     for follower, follower_tracker, source, dest, pos in followers:
@@ -2247,10 +2282,11 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     cpu.mem_write(hit_state + 0x7E4, struct.pack("<f", 20))
                     primary_state = bytes(cpu.mem_read(0x100000, 0xD00000))
                     primary_regs, primary_lanes = cpu.context_save(), high_lanes.copy()
-                    for x, y, fallback, end, refresh in (
-                            (0, 21, 362, 0x1C1360, False), (11, 0, 362, 0x1C1364, False),
-                            (10, 20, 0, 0x1C1204, False), (10, 20, 362, 0x1C1204, False),
-                            (10, 20, 361, 0x1C1204, False), (10, 20, 361, 0x1C1204, True)):
+                    for x, y, fallback, end, refresh, attached in (
+                            (0, 21, 362, 0x1C1360, False, False), (11, 0, 362, 0x1C1364, False, False),
+                            (10, 20, 0, 0x1C1204, False, False), (10, 20, 362, 0x1C1204, False, False),
+                            (10, 20, 361, 0x1C1204, False, False), (10, 20, 361, 0x1C1204, True, False),
+                            (10, 20, 362, 0x1C1204, True, True)):
                         cpu.mem_write(0x100000, primary_state)
                         cpu.context_restore(primary_regs)
                         high_lanes[:] = primary_lanes
@@ -2267,6 +2303,31 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         cpu.mem_write(hit_object + 0x70, struct.pack("<4f", 5, 0, 0, 0))
                         call(0x1C26E8, a0=collision, a1=collision, a2=contact_query)
                         assert word(collision + 0xA8) == 1 and word(collision + 0xC8) == 0
+                        if attached:
+                            # The contact was produced before attachment. Both mirror
+                            # stores run, but the branch at 0x168514 skips impact dispatch.
+                            write(hit_object + 0x20, 361)
+                            write(mover + 0x1CC, hit_object)
+                            run(0x168474, 0x1684E4, fp=mover, sp=STACK)
+                            assert word(mover + 0xE8) == word(mover + 0xEC) == 361
+                            run(0x1684E4, 0x1690F0)
+                            assert word(mover + 0x50) == 0 and word(collision + 0x20) == 362
+                            # Detach looks up the cell from a different, embedded vehicle
+                            # tracker. Keep the outer ID at 361 in all three trials.
+                            for embedded in (361, 362, 0):
+                                write(mover + 0x1CC, hit_object)
+                                write(mover + 0xE8, 361)
+                                write(mover + 0xEC, 361)
+                                write(collision + 0x20, 362)
+                                cpu.mem_write(0xDA8000, struct.pack("<4f", *source_pos, 1))
+                                write(hit_object + 0x54, 0x3C8DE8)
+                                call(0x1C1FB8, a0=hit_object + 0x30, a1=0xDA8000, a2=embedded)
+                                run(0x17A738, 0x17A740, s0=mover, sp=STACK)
+                                cell = 361 if embedded == 361 else 0
+                                assert word(mover + 0x1CC) == 0 and word(hit_object + 0x20) == 361
+                                assert word(hit_object + 0x50) == embedded
+                                assert word(mover + 0xE8) == word(mover + 0xEC) == word(collision + 0x20) == cell
+                            continue
                         if refresh:
                             # The on-foot actor update first copies the primary ID into
                             # +0xe8 and attempts a separate move for the secondary ID.
