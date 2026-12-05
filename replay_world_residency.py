@@ -101,7 +101,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
         ins = struct.unpack_from("<I", text, pos)[0]
         opcode = ins >> 26
         pc = 0x100000 + pos
-        if scene and (0x206394 <= pc <= 0x2063F0 or 0x1CB4B8 <= pc <= 0x1CB584) and opcode in (0x12, 0x36, 0x3E):
+        if scene and (0x1016CC <= pc <= 0x1016EC or 0x206394 <= pc <= 0x2063F0 or 0x1CB4B8 <= pc <= 0x1CB584) and opcode in (0x12, 0x36, 0x3E):
             portal_ops[pc] = ins
             struct.pack_into("<I", text, pos, 0)
             continue
@@ -214,7 +214,15 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             return
         visited.add(pc)
         if pc in portal_ops:
-            portal_vu.execute(uc, portal_ops[pc])
+            ins = portal_ops[pc]
+            if ins >> 26 == 0x12 and (ins >> 21) & 31 == 1:  # QMFC2: copy all four VF lanes to a GPR.
+                rt, fs = (ins >> 16) & 31, (ins >> 11) & 31
+                low, high = struct.unpack("<QQ", struct.pack("<4f", *portal_vu.vf[fs]))
+                if rt:
+                    uc.reg_write(reg.UC_MIPS_REG_0 + rt, low)
+                    high_lanes[rt] = high
+            else:
+                portal_vu.execute(uc, ins)
             return
         if pc in stack_wide:
             # Unicorn handles the lower 64 bits and the branch delay slot.
@@ -835,6 +843,56 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         assert center_mask in (0, 0xF0)
                     else:
                         assert sign_mask == center_mask ^ (0x80 >> edge_index)
+            # Aim one camera movement segment through the centers of two
+            # retail portal quads. Start and finish four units beyond the planes.
+            seam_centers = []
+            for source, neighbor in [(361, 360), (360, 359)]:
+                portal = word(word(ARRAY + source*4) + 4)
+                while portal and word(portal + 4) != neighbor:
+                    portal = word(portal + 0xC)
+                assert portal
+                vertices = [xyz(portal + 0x10 + j*16) for j in range(4)]
+                seam_centers.append(tuple(sum(axis)/4 for axis in zip(*vertices)))
+            direction = delta(seam_centers[1], seam_centers[0])
+            length = math.sqrt(dot(direction, direction))
+            ends = [struct.pack("<4f", *(v + side*4*d/length for v, d in zip(mid, direction)), 1)
+                    for mid, side in zip(seam_centers, [-1, 1])]
+            visited_cells = []
+            def observe_crossing(_uc, _pc, _size, _data):
+                # The destination tracker is committed after the final search.
+                assert word(subject + 0x150) == source
+                visited_cells.append(word(get("a2")))
+            watch = cpu.hook_add(UC_HOOK_CODE, observe_crossing, begin=0x206410, end=0x206410)
+            for source, dest, absent, path in [(361, 359, 0, [361, 360, 359]),
+                                              (359, 361, 0, [359, 360, 361]),
+                                              (361, 354, 0, [361, 360, 359, 7663, 358, 357, 354]),
+                                              (361, 359, 359, [361, 360]), (361, 359, 360, [361])]:
+                start, goal = ends if source == 361 else reversed(ends)
+                if dest == 354:
+                    # Deliberately extend the same ray to exercise six crossings.
+                    far = [v + 24000*d/length for v, d in zip(seam_centers[1], direction)]
+                    goal = struct.pack("<4f", *far, 1)
+                cpu.mem_write(subject + 0x100, start)
+                cpu.mem_write(target + 0xB0, goal)
+                write(subject + 0xF0, 1)
+                write(subject + 0x110, source)
+                if absent:
+                    ptr = word(ARRAY + absent*4)
+                    write(ARRAY + absent*4, 0)
+                run(0x1395EC, 0x1395FC, s2=subject, s3=subject + 0xF0)
+                copied = bytes(cpu.mem_read(subject + 0x130, 0x30))
+                visited_cells.clear()
+                run(0x1395FC, 0x139624)
+                assert visited_cells == path and get("v0") == int(not absent)
+                call(0x213988, a0=subject)
+                assert word(0x38CED4) == word(subject + 0x150) == (source if absent else dest)
+                if absent:
+                    assert bytes(cpu.mem_read(subject + 0x130, 0x30)) == copied
+                    write(ARRAY + absent*4, ptr)
+                else:
+                    assert bytes(cpu.mem_read(subject + 0x140, 16)) == goal
+            cpu.hook_del(watch)
+            print("One camera movement crossed 361–360–359 in both directions; missing cells preserved the starting tracker")
             # Same-side and outside-the-quad segments must keep the source cell.
             edge = delta(corners[1], corners[0])
             cases = ((360, 361, 1, 0, -4), (361, 360, -1, 0, -4),
@@ -1616,6 +1674,50 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     assert size2 == 521520 and sum2 == 0x7D974B76
                     assert word(ARRAY + 362*4) == 0
                     group1_entries = {cell: word(ARRAY + cell*4) for cell in expected}
+                    # The character wrapper returns the accepted position in
+                    # the supplied goal vector. Preserve one actor across actual
+                    # publication to test whether a blocked goal survives.
+                    mover, collision, move_goal = 0xCE4000, 0xCE4800, 0xCE5000
+                    cpu.mem_write(mover, bytes(0x450))
+                    cpu.mem_write(collision, bytes(0x100))
+                    write(mover + 0x10, 1)
+                    write(mover + 0x264, 1)
+                    write(mover + 0x288, collision)
+                    write(mover + 0x448, 0x3C6D08)
+                    assert word(0x3C6D08 + 0xB4) == 0x170C98
+                    write(collision + 0x24, 0x3C8DE8)
+                    write(collision + 0x40, 0x200)
+                    call(0x1C1FB8, a0=collision, a1=points, a2=361)
+                    source_pos, target_pos = xyz(points), xyz(points + 16)
+
+                    def dispatch_character_move():
+                        # This frame's virtual call passes its stack vector as
+                        # the goal, and uses the retail actor method table.
+                        saved_sp = get("sp")
+                        run(0x17B158, 0x17B170, s2=mover, sp=move_goal)
+                        put(sp=saved_sp)
+
+                    animation = 0xCE6000
+                    write(mover + 0x2C, animation)
+                    x, y, z = target_pos
+                    pose_bytes = struct.pack("<4f", x, y-75, z, 1)
+                    cpu.mem_write(animation + 0x6D0, pose_bytes)
+
+                    def sample_character_pose(expected_cell):
+                        # The parent re-reads the pose through the type-5
+                        # dispatcher, then calls the same virtual move method.
+                        regs, lanes = cpu.context_save(), high_lanes.copy()
+                        run(0x17AFA0, 0x17B170, a0=mover, sp=move_goal + 0x1A0)
+                        assert get("sp") == move_goal
+                        cpu.context_restore(regs)
+                        high_lanes[:] = lanes
+                        assert bytes(cpu.mem_read(animation + 0x6D0, 16)) == pose_bytes
+                        assert word(collision + 0x54) == int(expected_cell == 361)
+                        assert word(collision + 0x20) == expected_cell
+                        x, y, z = source_pos if expected_cell == 361 else target_pos
+                        assert xyz(move_goal) == (x, y-75, z) and xyz(collision+0x10) == (x, y, z)
+
+                    sample_character_pose(361)
                     def cross_group(expected_id):
                         call(0x1C1FB8, a0=probe, a1=points, a2=361)
                         initial = bytes(cpu.mem_read(probe, 0x30))
@@ -1657,6 +1759,14 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     for update in range(9):
                         run(0x2701E8, 0x270330, s1=slot2, s6=1)
                         cross_group(361 if update == 0 else 362)
+                        if update == 0:
+                            sample_character_pose(361)
+                        elif update == 1:
+                            assert word(ARRAY + 362*4) and word(collision + 0x54) == 1
+                            dispatch_character_move()
+                            assert word(collision + 0x20) == 361 and word(collision + 0x54) == 0
+                            assert xyz(collision + 0x10) == source_pos
+                            sample_character_pose(362)
                     assert word(slot2 + 4) == word(SLOT + 4) == 9
                     added = publications[lengths2[0]:]
                     assert len(added) == 17 and added[:4] == [364, 572, 363, 362]
