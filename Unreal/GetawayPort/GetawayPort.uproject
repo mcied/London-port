@@ -1,0 +1,44 @@
+{
+  "FileVersion": 3,
+  "EngineAssociation": "5.8",
+  "Category": "Reverse Engineering",
+  "Description": "Unreal inspection workspace for authored tools and independent test content.",
+  "Plugins": [
+    {
+      "Name": "PythonScriptPlugin",
+      "Enabled": true
+    },
+    {
+      "Name": "EditorScriptingUtilities",
+      "Enabled": true
+    },
+    {
+      "Name": "GeometryScripting",
+      "Enabled": true
+    },
+    {
+      "Name": "ChaosVehiclesPlugin",
+      "Enabled": true
+    },
+    {
+      "Name": "GetawaySourceSkin",
+      "Enabled": true
+    },
+    {
+      "Name": "GetawaySourceNormals",
+      "Enabled": true
+    },
+    {
+      "Name": "GetawaySourceAttachments",
+      "Enabled": true
+    },
+    {
+      "Name": "AndroidFileServer",
+      "Enabled": false
+    }
+  ],
+  "TargetPlatforms": [
+    "Windows",
+    "Mac"
+  ]
+}
