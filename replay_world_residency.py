@@ -336,6 +336,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
         elif pc == 0x1F1890 and get("ra") == 0x139938:
             put(pc=get("ra"))  # projection and field of view
         elif pc == 0x1F1708 and get("ra") == 0x139944:
+            assert uc.mem_read(get("s0") + 0x80, 64) == uc.mem_read(get("a1"), 64)
             put(pc=0x1F182C)  # pose copied; skip render matrix derivation
         elif building_camera and pc == 0x311A98:
             assert get("a0") == 0x35D710 and get("a1") == 0 and get("a2") == 0x28
@@ -1418,6 +1419,38 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                             cell_order.append(cell)
                         pos += length + 16
                     assert pos == group_size and current_cell in cell_order
+                    if expected_group == 171:
+                        assert 4802 in cell_order
+                        empty_probe, segment, hit = 0xCAB800, 0xCAB840, 0xCAB880
+                        write(empty_probe + 0x24, 0x3C8DE8)
+                        cpu.mem_write(segment, struct.pack("<4f", 304128, 0, 83840, 1))
+                        cpu.mem_write(segment + 16, struct.pack("<4f", 305128, 0, 83840, 1))
+                        def move_in_4802(obj):
+                            call(0x206688, a0=4802)
+                            assert get("v0") == word(ARRAY + 4802*4) == obj
+                            cpu.mem_write(hit, b"\xA5"*12)
+                            call(0x206410, a0=segment, a1=segment + 16, a2=obj, a3=hit)
+                            assert get("v0") == word(hit + 4) == obj
+                            assert word(hit) == word(hit + 8) == 0
+                            call(0x1C1FB8, a0=empty_probe, a1=segment, a2=4802)
+                            before_move = bytes(cpu.mem_read(empty_probe, 0x30))
+                            call(0x1C20B8, a0=empty_probe, a1=empty_probe, a2=segment + 16)
+                            assert get("v0") == int(bool(obj)) and word(empty_probe + 0x20) == 4802
+                            if obj:
+                                assert xyz(empty_probe + 0x10) == xyz(segment + 16)
+                            else:
+                                assert bytes(cpu.mem_read(empty_probe, 0x30)) == before_move
+
+                        move_in_4802(0)
+                        cleared_heads = set()
+                        def check_portal_constructor(_uc, pc, _size, _data):
+                            obj = get("a0")
+                            if pc == 0x205350:
+                                write(obj + 4, 0xDEADBEEF)
+                            elif pc == 0x2053A4:
+                                assert word(obj + 4) == 0
+                                cleared_heads.add(obj)
+                        watch = cpu.hook_add(UC_HOOK_CODE, check_portal_constructor, begin=0x205350, end=0x2053A4)
                     for offset in range(0, len(cell_order), 2):
                         run(0x2701E8, 0x270330, s1=group_slot, s6=1)
                         assert publications[lengths[0]:] == cell_order[:offset + 2]
@@ -1425,6 +1458,13 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     for cell in cell_order:
                         call(0x206688, a0=cell)
                         assert get("v0") and word(get("v0")) == cell
+                    if expected_group == 171:
+                        cpu.hook_del(watch)
+                        obj = word(ARRAY + 4802*4)
+                        assert obj in cleared_heads and word(obj) == 4802 and word(obj + 4) == 0
+                        assert word(obj + 8) and word(obj + 0xC) and string(word(obj + 0x18)) == b"vcoll02"
+                        move_in_4802(obj)
+                        print("Mission 11 published portal-less cell 4802; the same tracker move now succeeds")
                     replay_spawn(current_cell)
                     write(subject + 0x2C0, 0)
                     point = xyz(subject + 0x100)
@@ -2153,6 +2193,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     print("Fixed camera filled all eight slots with 134 resident cells; ninth pass issued no request")
                     # The cutoff first considers a missing group in the camera's
                     # category. After retirement the request scans list order.
+                    fixed_entries = dict(live_entries)
                     victim = SLOT + 5*0x1C
                     for minimum in (-271, -281, -291):
                         cpu.reg_write(reg.UC_MIPS_REG_F12, reverse_heading)
@@ -2212,6 +2253,27 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     assert all(word(SLOT + i*0x1C + 4) == 9 for i in range(8))
                     assert all(word(ARRAY + cell*4) == obj for cell, obj in live_entries.items())
                     print("Seven more selector passes replaced group 6 with 8; changed camera settled at 102 cells")
+                    first_position = {g: set(published_by_group[g]) for g in published_by_group}
+                    for old_group, new_group, slot_index, total in ((8, 6, 3, 110), (95, 3, 5, 134)):
+                        old_count = len(sends)
+                        cpu.reg_write(reg.UC_MIPS_REG_F12, camera_heading)
+                        call(0x26F1E0, **camera_args)
+                        assert len(sends) == old_count + 1
+                        assert request["path"] == f"bigfiles\\{new_group}.big"
+                        remove_retired_entries(old_group)
+                        publish_requested_group(slot_index, new_group)
+                        assert len(live_entries) == total
+                        assert all(word(ARRAY + cell*4) == 0 for cell in first_position[old_group])
+                    assert live_entries.keys() == fixed_entries.keys()
+                    reloaded = set(published_by_group[3] + published_by_group[6])
+                    assert len(reloaded) == 51
+                    for cell, obj in live_entries.items():
+                        assert (obj != fixed_entries[cell]) == (cell in reloaded)
+                    prior = len(sends)
+                    cpu.reg_write(reg.UC_MIPS_REG_F12, camera_heading)
+                    call(0x26F1E0, **camera_args)
+                    assert len(sends) == prior
+                    print("Returning camera reloaded 51 cells over two passes and preserved 83 original pointers")
                     # The candidate workspace holds 64 (group, score) pairs.
                     # A full table can still improve an existing group's score.
                     candidate_base = STACK
