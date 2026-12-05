@@ -47,7 +47,8 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             if header[p : p + 12] == b"big\0bigfiles"
         ]
         first, last, offset = struct.unpack_from("<III", header, group + 0x68)
-        size, sector, checksum = struct.unpack_from("<III", header, records + offset)
+        group_directory = records + offset
+        size, sector, checksum = struct.unpack_from("<III", header, group_directory)
         assert (
             first == 1
             and last >= first
@@ -163,6 +164,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
     visited = set()
     texture_table = 0x940000
     pool_backing = 0x960000
+    pool_limit = BUFFER
     building_camera = False
     active_payload = transfer
     active_buffer = BUFFER
@@ -292,7 +294,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             assert 0 < length <= 0x640
             put(v0=pool_backing, pc=get("ra"))
             pool_backing += (length + 15) & ~15
-            assert pool_backing < BUFFER
+            assert pool_backing < pool_limit
         elif pc == 0x29DE98 and get("ra") == 0x295920:
             assert get("a0") == 0x470
             put(v0=0xCA0000, pc=get("ra"))
@@ -312,7 +314,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             assert 0 < size_needed < 0x10000
             put(v0=pool_backing, pc=get("ra"))
             pool_backing += (size_needed + 15) & ~15
-            assert pool_backing < BUFFER
+            assert pool_backing < pool_limit
         elif pc == 0x1F98B0:
             assert get("a0") == 0x18
             models.append(0x860000 + len(models) * 0x20)
@@ -1369,6 +1371,8 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     call(0x29A4C8, a0=0)
                     run(0x2710E0, 0x26F1E0, sp=STACK, ra=RETURN)
                     assert word(0x38CED4) == get("a1") == 361 and word(0x3A4348) == 360
+                    camera_args = {r: get(r) for r in ("a0", "a1", "a2", "a3", "t0")}
+                    camera_heading = cpu.reg_read(reg.UC_MIPS_REG_F12)
                     run(0x26F1E0, 0x2701B0)
                     assert len(sends) == before + 1 and request["path"] == "bigfiles\\2.big"
                     slot2 = request["user"]
@@ -1570,6 +1574,81 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     assert word(slot2) == word(slot2 + 4) == 0
                     assert_replacement_cells(0)
                     print("Omitted group 183 aged to INT_MIN, stayed resident in mode 3, and retired in mode 1")
+                    for seq, original_len in zip(observed2, lengths2):
+                        del seq[original_len:]
+                    pool_backing, transform_copies = pool2, copies2
+                    active_payload, active_buffer = transfer, BUFFER
+                    # Fresh eight-slot transfer arena keeps retail 512 KiB
+                    # strides clear of the harness's camera and object storage.
+                    cpu.mem_write(0x100000, saved_ram)
+                    cpu.context_restore(saved_cpu)
+                    high_lanes[:] = saved_lanes
+                    call(0x2703E8, a0=SLOT)
+                    assert get("v0") == 1 and all(word(SLOT + i*0x1C) == 0 for i in range(8))
+                    arena = 0x1000000
+                    cpu.mem_map(arena, 0x800000)
+                    pool_backing = arena + 0x400000
+                    pool_limit = arena + 0x800000
+                    write(0x3A44B4, arena)
+                    write(0x3A4330, 3)
+                    live_entries = {}
+                    camera_groups = [1, 2, 183, 6, 57, 3, 94, 93]
+                    for i, desired in enumerate(camera_groups):
+                        prior = len(sends)
+                        cpu.reg_write(reg.UC_MIPS_REG_F12, camera_heading)
+                        put(sp=STACK)
+                        call(0x26F1E0, **camera_args)
+                        assert len(sends) == prior + 1 and request["path"] == f"bigfiles\\{desired}.big", (i, request)
+                        group_slot = SLOT + i*0x1C
+                        assert request["user"] == group_slot
+                        desc3, rpc_size = sends[-1]
+                        reply3, sector3, size3, buf3, sum3 = (word(desc3+n) for n in (0x60,0x64,0x68,0x6C,0x70))
+                        assert (size3, sector3, sum3) == struct.unpack_from(
+                            "<III", header, group_directory + (desired - first) * 12)
+                        assert rpc_size == 0x70 and buf3 == arena + i*0x80000
+                        with iso.open("rb") as disc:
+                            disc.seek(PACK + sector3*2048)
+                            active_payload = disc.read(size3)
+                        active_buffer = buf3
+                        if pfs_iop:
+                            worker.deliver(desc3, reply3)
+                        else:
+                            cpu.mem_write(buf3, active_payload)
+                            write(reply3 + 0x40, 0)
+                            write(reply3 + 0x44, 0)
+                        call(0x2A1F60)
+                        assert checksum_passes[-1] == (sum3, sum3) and word(group_slot + 4) == 5
+                        assert bytes(cpu.mem_read(buf3, size3)) == active_payload
+                        order, pos = [], 0
+                        while pos < size3:
+                            tag, length, cell = struct.unpack_from("<8sII", active_payload, pos)
+                            if tag == b"fileEnd\0":
+                                order.append(cell)
+                            pos += length + 16
+                        assert pos == size3 and order and live_entries.keys().isdisjoint(order)
+                        assert all(word(ARRAY + cell*4) == 0 for cell in order)
+                        start = len(publications)
+                        call(0x2701B0)
+                        assert word(group_slot + 4) == 6
+                        for published in range(0, len(order), 2):
+                            call(0x2701B0)
+                            assert publications[start:] == order[:published + 2]
+                            assert all(word(ARRAY + cell*4) == obj for cell, obj in live_entries.items())
+                        assert publications[start:] == order and word(group_slot + 4) == 9
+                        assert all(word(ARRAY + cell*4) == obj for cell, obj in live_entries.items())
+                        assert all(word(word(ARRAY + cell*4)) == cell for cell in order)
+                        live_entries.update({cell: word(ARRAY + cell*4) for cell in order})
+                        assert word(group_slot) == desired
+                    prior = len(sends)
+                    cpu.reg_write(reg.UC_MIPS_REG_F12, camera_heading)
+                    call(0x26F1E0, **camera_args)
+                    assert len(sends) == prior and len(live_entries) == 134
+                    assert all(word(ARRAY + cell*4) == obj for cell, obj in live_entries.items())
+                    assert all(word(SLOT + i*0x1C) == group and word(SLOT + i*0x1C + 4) == 9
+                               for i, group in enumerate(camera_groups))
+                    print("Fixed camera filled all eight slots with 134 resident cells; ninth pass issued no request")
+                    cpu.mem_unmap(arena, 0x800000)
+                    pool_limit = BUFFER
                     for seq, original_len in zip(observed2, lengths2):
                         del seq[original_len:]
                     pool_backing, transform_copies = pool2, copies2
