@@ -152,6 +152,9 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
     for pc, original, unary in ((0x137874, 0x46040016, 0x46002016),
                                 (0x1378A8, 0x460D0344, 0x46006B44),
                                 (0x1693D8, 0x4603A816, 0x46001816),
+                                (0x1694C4, 0x4603A816, 0x46001816),
+                                (0x1695FC, 0x4603A816, 0x46001816),
+                                (0x169DA0, 0x46034016, 0x46001816),
                                 (0x1696E0, 0x46030016, 0x46001816),
                                 (0x16978C, 0x46030016, 0x46001816),
                                 (0x169808, 0x46030016, 0x46001816),
@@ -2120,6 +2123,29 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         assert word(follower_tracker + 0x20) == word(follower + 0xE8) == dest
                         assert word(follower + 0xEC) == source
                         assert word(follower + 0x860) == word(follower + 0x864) == 0
+                    # The two lateral steering probes share the stale primary mirror; the
+                    # resident secondary remains available throughout both failures.
+                    write(context + 0x10, followed)
+                    write(follower + 0x2C, animation)
+                    cpu.mem_write(follower + 0x340, bytes(cpu.mem_read(follower + 0x330, 16)))
+                    for enabled in (0, 1):
+                        write(follower + 0x514, enabled)
+                        write(follower + 0x54, 1)
+                        run(0x1B19D8, 0x1B1A54, a0=follower, sp=STACK, ra=RETURN)
+                        run(0x1B1F30, 0x1B2730, t1=0x3B0000, s7=follower + 0x270)
+                        assert word(follower + 0x54) == word(follower + 0x860) == 0
+                        resume_at = 0x1B2730
+                        if enabled:
+                            for returned in (0x1B27F4, 0x1B285C):
+                                run(resume_at, 0x1B2E40)
+                                assert get("a2") == 362 and get("t0") & 0xFFFFFFFF == 0xFFFFFFFF
+                                run(0x1B2E40, returned)
+                                assert get("v0") == 0
+                                resume_at = returned
+                        run(resume_at, 0x1B2888)
+                        assert word(follower + 0x870) == 0 and word(follower + 0xE8) == 362
+                        assert word(follower_tracker + 0x20) == 362 and word(follower + 0xEC) == 361
+                    write(context + 0x10, mover)
                     # The second follower's primary is now stale. A collision-checked
                     # enqueue to the first follower's resident position still fails.
                     call(0x1B2AD8, a0=follower, a1=followers[0][0] + 0x330, a2=361, sp=STACK)
@@ -2189,7 +2215,6 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     before_impact = bytes(cpu.mem_read(0x100000, 0xD00000))
                     before_regs, before_lanes = cpu.context_save(), high_lanes.copy()
                     hit_object, hit_transform, hit_state = 0xDA0000, 0xDA1000, 0xDA2000
-                    write(mover + 0x10, -1)
                     write(mover + 0x50, 0)
                     write(mover + 0x6C, 0)
                     write(mover + 0x74, 1)
@@ -2208,12 +2233,25 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         -10, 0, -10, 1, 10, 0, -10, 1, 10, 0, 10, 1, -10, 0, 10, 1))
                     contact_query = 0xDA5000
                     write(contact_query + 0x20, 362)
+                    # One actor in the live list, one enabled vehicle in slot zero.
+                    write(0x3699B4, mover)
+                    write(mover + 0x450, 0)
+                    write(0x3B7E90, hit_object)
+                    write(hit_object + 0x20, 361)
+                    write(0x3AED5C, 0xDB0000)
+                    write(0xDB0000 + 0x20, 1)
+                    write(0xDA4000 + 0xC0, 0x41200000)
+                    for kind, stage, count in ((-1, 3, 0), (-3, 2, 0), (-3, 3, 1), (-2, 0, 1)):
+                        write(mover + 0x10, kind)
+                        write(mover + 0x568, stage)
+                        run(0x2ADDF0, 0x2D3AAC, sp=STACK)
+                        assert word(get("fp") + 0xE8) == count
                     for x, speed, inside, fast in ((11, 5, False, False),
-                                                  (10, 4.999, True, False), (0, 5, True, True)):
+                                                  (10, 4.999, True, False), (0, 4.999, True, False),
+                                                  (0, 5, True, True)):
                         write(collision + 0xC8, 0)
                         cpu.mem_write(mover + 0x330, struct.pack("<4f", x, 0, 0, 1))
-                        run(0x2D3C30, 0x2D3D04 if inside else 0x2D3E74,
-                            fp=STACK-0x200, s5=mover, s7=hit_object, sp=STACK)
+                        run(0x2ADDF0, 0x2D3D04 if inside else 0x2D3E74, sp=STACK)
                         assert word(collision + 0xC8) == (hit_object if inside else 0)
                         cpu.mem_write(hit_object + 0x70, struct.pack("<4f", speed, 0, 0, 0))
                         call(0x1C26E8, a0=collision, a1=collision, a2=contact_query)
@@ -2598,12 +2636,13 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     write(0x392704, 0)
                     write(0x3AAE4C, 0)
                     write(0x3AB25C, 0x296F30)
-                    write(overlay + 0xC, 127)
+                    call(0x243CC8, a0=overlay)
+                    cpu.mem_write(0x3741F8, struct.pack("<2f", 60, 1/60))
+                    for expected_alpha in range(9, 127, 9):
+                        call(0x243F80, a0=overlay)
+                        assert word(overlay + 0xC) == expected_alpha
                     dispatch_frame()
                     assert word(0x3AB25C) == 0x296F30
-                    write(overlay + 0x34, 1)
-                    cpu.mem_write(overlay + 0x30, bytes([32]))
-                    cpu.mem_write(0x3741F8, struct.pack("<2f", 60, 1/60))
                     call(0x243F80, a0=overlay)
                     assert word(overlay + 0xC) == 128 and word(overlay + 0x34) == 0
                     # Real campaign slots select distinct callbacks and cutscene reservation counts.
