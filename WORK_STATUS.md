@@ -90,6 +90,8 @@ The original auxiliary draw caller now returns from both opaque and semi-transpa
 
 The original auxiliary camera tail returns after publishing environment-map resolve and readback jobs in slots 3 through 5. The descriptor specifies a 128-by-128 readback. An isolated run of the recorded transfer callback writes its first DMA request and stops at the completion poll. This run uses a blank fixture texture and modeled kernel and graphics registers. Completion and displayed output remain open.
 
+The original graphics worker now consumes all five queued auxiliary jobs in order in the bounded replay. It issues the 4,096-quadword readback command, restores graphics register state, signals the gate, and advances the consumer to match the producer. Semaphore and DMA completion replies are supplied by the test. The destination pixel bytes stay unchanged. The next source path is the primary camera draw continuation.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
