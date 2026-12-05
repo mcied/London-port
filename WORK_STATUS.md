@@ -88,6 +88,8 @@ The original auxiliary draw constructor initializes the 128-by-128 environment-m
 
 The original auxiliary draw caller now returns from both opaque and semi-transparent passes. Their setup packets are published in render ring slots 1 and 2 with verified source uploads and distinct packet addresses. The original adapters encountered empty geometry lists in this fixture. Kernel notification replies are modeled, and the two jobs remain queued. The environment-map transfer is the next caller operation.
 
+The original auxiliary camera tail returns after publishing environment-map resolve and readback jobs in slots 3 through 5. The descriptor specifies a 128-by-128 readback. An isolated run of the recorded transfer callback writes its first DMA request and stops at the completion poll. This run uses a blank fixture texture and modeled kernel and graphics registers. Completion and displayed output remain open.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
