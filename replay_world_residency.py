@@ -3335,11 +3335,46 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                                 assert get("a1") == subject + 0x10
                                 run(0x1C1F80, 0x1C20B8)
                                 lookup_id = source_id
+                            move_target = get("a0")
+                            pre_move = bytes(cpu.mem_read(move_target, 0x30))
+                            rendered_before = word(subject + 0x150)
                             run(0x1C20B8, 0x206688)
                             assert get("a0") == lookup_id
                             run(0x206688, get("ra"))
                             assert get("v0") == word(ARRAY + lookup_id * 4)
                             assert bool(get("v0")) == (lookup_id in (362, actor_cell))
+                            if dimension > 1000.0:
+                                move_return = 0x1C23D0
+                            else:
+                                move_return = 0x13C8C0 if named else 0x13CDF0
+                            run(get("pc"), move_return)
+                            assert get("v0") == int(lookup_id != 361)
+                            if lookup_id == 361:
+                                assert bytes(cpu.mem_read(move_target, 0x30)) == pre_move
+                            if dimension > 1000.0:
+                                if lookup_id == 361:
+                                    run(move_return, 0x1380AC)
+                                    assert word(subject + 0x64) == 1
+                                    run(0x1380AC, 0x1390B4)  # Restore base and retry the smoothed position.
+                                    assert word(subject + 0x30) == 361 and word(subject + 0x64) == 1
+                                    run(0x1390B4, RETURN)
+                                    assert word(subject + 0x110) == 361
+                                    assert word(subject + 0x150) == rendered_before
+                                else:
+                                    run(move_return, 0x1CD530)  # Resident target enters collision processing.
+                                    assert get("a1") == subject + 0x10
+                            elif named:
+                                assert move_target == subject + 0x10
+                                run(move_return, 0x13C8CC)  # Copy the base even when movement failed.
+                                assert word(subject + 0x30) == word(subject + 0x110) == lookup_id
+                                run(0x13C8CC, RETURN)
+                                expected_rendered = rendered_before if lookup_id == 361 else lookup_id
+                                assert word(subject + 0x150) == expected_rendered
+                            else:
+                                assert move_target == get("sp") + 0xA0
+                                assert word(move_target + 0x20) == lookup_id
+                                assert word(subject + 0x30) == word(subject + 0x110) == 362
+                                assert word(subject + 0x150) == rendered_before
                             pool_backing = vehicle_pool
                             cpu.mem_write(0x100000, mode_ram)
                             cpu.context_restore(mode_regs)
@@ -3358,6 +3393,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         cpu.context_restore(mode_regs)
                         high_lanes[:] = mode_lanes
                         del mode_ram
+                    print("Missing vehicle camera moves preserved rendered cell 398. DDBUS recovery rendered 362.")
                     print("DDBUS update recovered cell 362 from the vehicle pose only with an invalid tracker")
                     print("First vehicle tick looked up the updated vehicle ID or the preserved camera ID by mode")
                     print("Attached mode entry copied vehicle cell 362 at 1000; above 1000 it preserved the initial cell")
