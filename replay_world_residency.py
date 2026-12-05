@@ -2001,6 +2001,27 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     added = publications[lengths2[0]:]
                     assert len(added) == 17 and added[:4] == [364, 572, 363, 362]
                     assert all(word(ARRAY + cell*4) for cell in expected + added)
+                    # Execute the follow-actor queue producer before retirement, while the
+                    # controlled target's primary mirror is 361 and the follower is in 362.
+                    follower, follower_tracker = 0xCCD000, 0xCCE000
+                    followed, followed_tracker = 0xCCF000, 0xCCFC00
+                    write(context + 0x10, followed)
+                    write(followed + 0x288, followed_tracker)
+                    write(followed + 0xE8, 361)
+                    route_ground = (source_pos[0], source_pos[1]-75, source_pos[2])
+                    cpu.mem_write(followed + 0x330, struct.pack("<4f", *route_ground, 1))
+                    write(follower + 0x288, follower_tracker)
+                    write(follower_tracker + 0x24, 0x3C8DE8)
+                    call(0x1C1FB8, a0=follower_tracker, a1=points + 16, a2=362)
+                    write(follower + 0xE8, 362)
+                    write(follower + 0xEC, 362)
+                    write(follower + 0x530, -1)
+                    write(follower + 0x74, 1)
+                    cpu.mem_write(follower + 0x330, struct.pack("<4f", route_ground[0]+60, *route_ground[1:], 1))
+                    run(0x1B19D8, 0x1B1A54, a0=follower, sp=STACK, ra=RETURN)
+                    run(0x1B1F30, 0x1B2154, t1=0x3B0000)
+                    assert word(follower + 0x860) == 1
+                    assert bytes(cpu.mem_read(follower + 0x540, 16)) == struct.pack("<4f", *route_ground, 361)
                     def seed_camera_from_actor(position):
                         mode = 0xCEEC00
                         write(context + 0x10, mover)
@@ -2065,6 +2086,22 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         call(0x213988, a0=subject)
 
                     assert word(ARRAY + 362*4) == 0 and word(ARRAY + 361*4)
+                    # Move the follower inside the consumption threshold with its primary
+                    # ID still stale. Keep the actual queue entry written before retirement.
+                    assert word(follower_tracker + 0x20) == word(follower + 0xE8) == 362
+                    write(follower + 0x54, 1)
+                    write(follower + 0x74, 1)
+                    write(follower + 0x864, 1)
+                    cpu.mem_write(follower + 0x330, struct.pack("<4f", *route_ground, 1))
+                    run(0x1B19D8, 0x1B1A54, a0=follower, sp=STACK, ra=RETURN)
+                    run(0x1B25C4, 0x1B26EC)
+                    assert word(follower_tracker + 0x20) == word(follower + 0xE8) == 361
+                    assert word(follower + 0xEC) == 362 and word(follower + 0x860) == 0
+                    # The collision-checked enqueue helper rejects a request originating
+                    # from the retired cell even with the same resident target.
+                    write(follower + 0xE8, 362)
+                    call(0x1B2AD8, a0=follower, a1=followed + 0x330, a2=361, sp=STACK)
+                    assert get("v0") == 0 and word(follower + 0x860) == 0
                     publish_camera()
                     assert word(0x38CED4) == word(subject + 0x150) == 362
                     tracker_before = bytes(cpu.mem_read(collision, 0x30))
@@ -2334,6 +2371,13 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     print("Fixed camera filled all eight slots with 134 resident cells; ninth pass issued no request")
                     # The cutoff first considers a missing group in the camera's
                     # category. After retirement the request scans list order.
+                    # A separate actor is in an omitted group; the selector samples camera cell 360.
+                    actor_cell = published_by_group[3][0]
+                    assert reverse_args["a0"] == 1 and reverse_args["a1"] == 360
+                    assert word(actor + 0x288) == tracker and word(ARRAY + actor_cell*4)
+                    write(actor + 0xE8, actor_cell)
+                    write(tracker + 0x20, actor_cell)
+                    write(SLOT + 8, 0x80000000)
                     fixed_entries = dict(live_entries)
                     victim = SLOT + 5*0x1C
                     for minimum in (-271, -281, -291):
@@ -2364,6 +2408,10 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     assert request["user"] == victim and word(victim + 4) == 4
                     assert word(sends[-1][0] + 0x6C) == arena + 5*0x80000
                     print("Changed camera tested group 8 three times, then retired group 3 and requested group 95")
+                    assert word(SLOT + 8) == 0x7FFFFFFF and word(ARRAY + 360*4)
+                    assert word(actor + 0xE8) == word(tracker + 0x20) == actor_cell
+                    assert word(ARRAY + actor_cell*4) == 0
+                    print(f"Camera group 1 retained cell 360 while actor cell {actor_cell} lost its lookup")
                     remove_retired_entries(3)
                     publish_requested_group(5, 95)
                     assert published_by_group[95] == [3255, 3226, 3224] and len(live_entries) == 110
@@ -2464,6 +2512,19 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         assert get("s3") & 0xFFFFFFFF == intermediate & 0xFFFFFFFF
                         run(0x26F728, 0x26F78C)
                         assert get("s3") & 0xFFFFFFFF == final & 0xFFFFFFFF
+                    # The separate prefix-reservation path retires a resident slot by index.
+                    # Use a one-primary, zero-secondary prefix on the restored eight-slot view.
+                    put(sp=STACK)
+                    call(0x2823F0, a0=1, a1=0)
+                    run(0x282408, 0x2703E8, ra=RETURN)
+                    assert get("a0") == SLOT and word(SLOT) == 1 and word(SLOT + 4) == 9
+                    run(0x2703E8, RETURN)
+                    assert get("v0") & 0xFFFFFFFF == 0xFFFFFFFF and word(SLOT + 4) == 0
+                    assert all(word(ARRAY + cell*4) == 0 for cell in published_by_group[1])
+                    assert word(ARRAY + actor_cell*4) == live_entries[actor_cell]
+                    call(0x282408)
+                    assert get("v0") == 0 and word(SLOT) == 0xFFFF and word(SLOT + 4) == 10
+                    print("Explicit one-slot reservation retired camera group 1 and reserved its slot on retry")
                     cpu.mem_unmap(arena, 0x800000)
                     pool_limit = BUFFER
                     for seq, original_len in zip(observed2, lengths2):
