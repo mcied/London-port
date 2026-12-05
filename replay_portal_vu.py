@@ -1,4 +1,4 @@
-"""VU0 macro instructions used by the US EE portal-plane and quad tests.
+"""VU0 macro instructions used by the US EE portal and camera matrix replays.
 
 Runs the finite normal inputs in the replay using binary32 register writes.
 Pipeline latency, exceptional arithmetic and unused flags are outside its scope.
@@ -48,7 +48,12 @@ class PortalVU:
         if (op, fd) in ((0x3F, 14), (0x3F, 11)):  # vwaitq / vnop
             return
         dest = self.vf[fd]
-        if op == 0x2C:
+        if op == 0x28:  # vadd
+            result = [x + y for x, y in zip(a, b)]
+        elif (op, fd) == (0x3D, 12):  # vmr32: rotate lanes left into Ft
+            dest = self.vf[ft]
+            result = a[1:] + a[:1]
+        elif op == 0x2C:
             result = [x - y for x, y in zip(a, b)]
         elif op == 0x2A:
             result = [x * y for x, y in zip(a, b)]
@@ -66,17 +71,19 @@ class PortalVU:
         elif (op, fd) == (0x3C, 6):  # vmulax
             dest = self.acc
             result = [x*b[0] for x in a]
-        elif (op, fd) == (0x3D, 2):  # vmadday
+        elif fd == 2 and op in (0x3D, 0x3E):  # vmadday, vmaddaz
             dest = self.acc
-            result = [v + x*b[1] for v, x in zip(self.acc, a)]
-        elif op == 0x0A:  # vmaddz
-            result = [v + x*b[2] for v, x in zip(self.acc, a)]
+            result = [v + x*b[op & 3] for v, x in zip(self.acc, a)]
+        elif op in (0x0A, 0x0B):  # vmaddz, vmaddw
+            result = [v + x*b[op & 3] for v, x in zip(self.acc, a)]
         else:
-            raise ValueError(f"Unexpected portal VU instruction {ins:#010x}")
+            raise ValueError(f"Unexpected VU instruction {ins:#010x}")
         for lane, value in enumerate(result):
             bit = 8 >> lane
             if mask & bit:
                 value = single(value)
                 if dest is not self.vf[0]:
                     dest[lane] = value
+                if (op, fd) == (0x3D, 12):  # vmr32 leaves MAC flags unchanged
+                    continue
                 self.sign = (self.sign & ~(bit << 4)) | ((bit << 4) if math.copysign(1, value) < 0 else 0)
