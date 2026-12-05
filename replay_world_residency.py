@@ -3418,6 +3418,38 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                                 assert get("v0") == rendered_id and word(0x38CED4) == 362
                                 run(0x2139FC, RETURN)
                                 assert get("v0") == word(0x38CED4) == rendered_id
+                                # The scheduler calls the reader again, then uses its return.
+                                run(0x2710E0, 0x213988, sp=STACK, ra=RETURN)
+                                assert get("ra") == 0x271308
+                                run(0x213988, 0x271308)
+                                assert get("v0") == word(0x38CED4) == rendered_id
+                                assert word(0x3A4330) == 1 and word(0x3A9A00) == 0
+                                branch_regs = cpu.context_save()
+                                branch_lanes = high_lanes.copy()
+                                branch_ram = bytes(cpu.mem_read(0x100000, 0xD00000))
+                                run(0x271308, 0x26F1E0)
+                                assert (get("ra"), get("a0"), get("a1")) == (0x2715D0, 1, 361)
+                                cpu.mem_write(0x100000, branch_ram)
+                                cpu.context_restore(branch_regs)
+                                high_lanes[:] = branch_lanes
+                                del branch_ram
+                                # With active streaming and gameplay, the same reader return
+                                # chooses a different resident group through the disc map.
+                                write(0x3A4330, 2)
+                                write(0x3A9A00, 2)
+                                run(0x271308, 0x26F1E0)
+                                selected = 3 if rendered_id == actor_cell else 2
+                                assert (get("ra"), get("a0"), get("a1")) == (0x271524, selected, rendered_id)
+                                assert cell_group(rendered_id) == selected
+                                run(0x26F1E0, 0x26FA54)
+                                assert word(word(get("sp") + 0x24C)) == selected
+                                assert word(get("sp") + 0x220) == 0x7FFFFFFF
+                                priority = {word(SLOT + 28*i) & 0xFFFF: SLOT + 28*i + 8 for i in range(8)}
+                                assert word(priority[selected]) == 0x80000000
+                                run(0x26FA54, 0x26FB08)
+                                assert word(priority[selected]) == 0x7FFFFFFF
+                                other_group = 2 if selected == 3 else 3
+                                assert word(priority[other_group]) != 0x7FFFFFFF
                             pool_backing = vehicle_pool
                             cpu.mem_write(0x100000, mode_ram)
                             cpu.context_restore(mode_regs)
@@ -3437,6 +3469,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         high_lanes[:] = mode_lanes
                         del mode_ram
                     print("Missing vehicle camera moves preserved rendered cell 398. DDBUS recovery rendered 362.")
+                    print("Active streaming gave group 3 or 2 top priority. Startup used group 1 in both cases.")
                     print("Regular vehicle tick rendered 398 or retained 362. The gameplay reader then stored the rendered ID.")
                     print("DDBUS update recovered cell 362 from the vehicle pose only with an invalid tracker")
                     print("First vehicle tick looked up the updated vehicle ID or the preserved camera ID by mode")
