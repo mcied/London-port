@@ -682,6 +682,21 @@ Holding the digital bit fixed, pressure byte 12 gave +0x918 = 4.70588255 and ski
 
 The full-pressure case agreed on direct and IOP/PFS retry transports. The replay boundary starts after controller hardware has supplied the sample bytes.
 
+### A one-byte change selects a new blend clip on Mission 11
+
+With the first actor update complete, Mark has primary clip 281 and secondary clip 80. The original body evaluator supplies 22 joint matrices. The original end-of-frame clock publishes 1/60 second before the next dispatch. The fixture uses the four native trig coefficients initialized at startup. Starting from this same state, each sample changes only the left stick's horizontal byte. The two digital bytes are FF FF, the three other axes are 128, and all twelve pressure bytes are zero. The native packet decoder at `0x2a365c` and stick processor at `0x26d2f0` both run before actor dispatch at `0x29a57c`.
+
+| Rightward raw byte | Processed magnitude | Signed heading delta (radians) | Comparator result | Body slots after dispatch |
+| --- | --- | --- | --- | --- |
+| 192 | 0.304724395 | −0.017112965 | Equal | 281, empty, 80, empty |
+| 193 | 0.314173222 | −0.017643601 | Different | 281, 298, 80, 80 |
+
+Both samples produce stick heading π/2. The turn check at `0x19f180` compares the absolute heading delta with one degree (0.017453292 radians). These trials enter with actor fields +0x54, +0x7fc, +0x50, +0x64 and +0x9c all zero. Below threshold the original clears the angle. Above threshold `0x19f1c8` writes 2 to actor+0x8c and `0x19d728` writes the signed delta to actor+0x70. These are the two candidate fields which differ across the adjacent samples, at packet +0x58 and +0x3c respectively. Both activity timers read 19.
+
+At 193, native comparator `0x100440` returns zero with the override clear. Search `0x101180` selects motion 298 at `0x10144c`. The install call returning to `0x120fa8` sets blend slot 1 to 298. The motion's local bank offset is 0xd4010, with 35 frames and 22 joint channels. Primary slot 0 retains 281. On both inputs, actor dispatch returns at `0x29a594` with the primary and both actor cell IDs at 3940.
+
+The direct replay independently tested every rightward byte from 128 through 225 from the same pre-input state. All 65 samples through 192 retained the initial body slots, and all 33 from 193 through 225 selected 298. Separate direct runs of 192 and 193 and an IOP/PFS retry replay of the adjacent pair agreed. The result concerns one tick and one axis with a supplied hardware sample, an evaluated body pose, and neutral prior controller state.
+
 ### Mission 10 startup vehicle request
 
 The phase-5 continuation reaches the original slot-0 initializer for cell 3326. With the model catalog empty, it stops at the model dereference in 0x2e1390 even though the vehicle’s outer and embedded trackers have already received 3326.
@@ -746,4 +761,4 @@ Both authored mark7 camera positions resolve within primary group 100. Across th
 
 At 0.1 seconds, the phase-4 primary prefetch at 0x27c9f0 reads the first of mark7’s 75 VISIMAT records and selects cell 3273, whose primary group is 100. With the primary table full, the first pass skips reserved slot 0 and retires group 2 from slot 1. The next pass requests `100.big` there through 0x26e050. A third pass sees the outstanding request and issues no duplicate. The ordinary world selectors remain idle. The replay gives synthetic model wrappers their own backing to avoid overwriting the free-list block at 0x870000. Direct and IOP delivery both verify checksum 0x9b9c13ef. The same slot-1 parser proceeds through state 6, publishes all 34 cells in file order and reaches state 9. At the unchanged authored camera positions, the original lookup returns 3274 for frame 0 and 3271 for frame 224. The replay starts from controlled residency and phase time with buffered input.
 
-A separate continuation past the first pass’s primary retirement reaches the secondary prefetch at 0x27d120 in the same phase-4 callback. The authored row passes cell 3273 to 0x270d40, which calls 0x26def0 for secondary group 1540 with primary group 100. The six available secondary slots start empty. Zero-based slot 4 receives the request for `tegfiles/1540.teg` and reaches state 4. Both readiness fields remain zero. Direct and IOP profiles agree through request submission.
+A separate continuation past the first pass’s primary retirement reaches the secondary prefetch at 0x27d120 in the same phase-4 callback. The authored row passes cell 3273 to 0x270d40, which calls 0x26def0 for secondary group 1540 with primary group 100. The six available secondary slots start empty. Zero-based slot 4 receives the request for `tegfiles/1540.teg` and reaches state 4. Both readiness fields remain zero. The next phase-4 pass submits the primary group 100 request while secondary group 1540 remains pending. A third pass submits neither again. The direct and IOP tests stop with both requests pending and both readiness flags clear.
