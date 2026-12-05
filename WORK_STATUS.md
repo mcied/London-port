@@ -130,6 +130,8 @@ The original third-frame collision now distinguishes near-face fraction zero, fi
 
 The four third-frame collision controls now match an independent float32 reconstruction of the original live actor XYZ store. The trace separates the collision-component X/Z correction from the later Y adjustment and verifies that the original vector write preserves W.
 
+The third-frame replay now traces the scratchpad pose copy into the actor, both original pose reads and the selected matrix transform. An independent float32 calculation matches the world-space base for the collision correction in all four controls.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
