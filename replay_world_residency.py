@@ -101,7 +101,9 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
         ins = struct.unpack_from("<I", text, pos)[0]
         opcode = ins >> 26
         pc = 0x100000 + pos
-        if scene and (0x1016CC <= pc <= 0x1016EC or 0x206394 <= pc <= 0x2063F0 or 0x1CB4B8 <= pc <= 0x1CB584) and opcode in (0x12, 0x36, 0x3E):
+        if scene and (0x1016CC <= pc <= 0x1016EC or
+                      0x30D688 <= pc <= 0x30D6C8 or 0x30D770 <= pc <= 0x30D794 or
+                      0x206394 <= pc <= 0x2063F0 or 0x1CB4B8 <= pc <= 0x1CB584) and opcode in (0x12, 0x36, 0x3E):
             portal_ops[pc] = ins
             struct.pack_into("<I", text, pos, 0)
             continue
@@ -311,9 +313,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             if elapsed_f > duration_f:
                 uc.reg_write(reg.UC_MIPS_REG_F0, duration)
             put(pc=pc + 4)
-        elif pc == 0x30D770 and get("ra") == 0x1378DC:
-            # Orientation is outside the cell trace; the following EE stores
-            # still write all three position components used by traversal.
+        elif pc == 0x1378E8:
             direction = xyz(get("sp"))
             dx, dy, dz = direction
             length = math.hypot(dx, dy, dz)
@@ -321,8 +321,18 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             pitch, yaw = struct.unpack("<2f", uc.mem_read(get("sp") + 0x10, 8))
             assert math.isclose(pitch, math.atan2(dy, math.hypot(dx, dz)), abs_tol=1e-5)
             assert math.isclose(yaw, -math.atan2(dx, dz), abs_tol=1e-5)
-            uc.mem_write(get("a0"), identity)
-            put(pc=0x1378E8)
+            # Matrix rows store side, up, forward and translation. The
+            # reflected side axis gives the unrolled basis determinant -1.
+            planar = math.hypot(dx, dz)
+            side = (-dz / planar, 0.0, dx / planar) if planar else (-1.0, 0.0, 0.0)
+            forward = direction if length else (0.0, 0.0, 1.0)
+            up = cross(side, forward)
+            roll = struct.unpack("<f", uc.mem_read(get("sp") + 0x18, 4))[0]
+            c, sn = math.cos(roll), math.sin(roll)
+            rolled_side = tuple(c*r + sn*u for r, u in zip(side, up))
+            rolled_up = tuple(c*u - sn*r for r, u in zip(side, up))
+            for i, axis in enumerate((rolled_side, rolled_up, forward)):
+                assert all(abs(a-b) < 2e-5 for a,b in zip(xyz(get("s1") + i*16), axis))
         elif pc == 0x1F1890 and get("ra") == 0x139938:
             put(pc=get("ra"))  # projection and field of view
         elif pc == 0x1F1708 and get("ra") == 0x139944:
@@ -728,6 +738,31 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             for ident in expected:
                 call(0x206688, a0=ident)
                 assert get("v0") != 0 and word(get("v0")) == ident
+            # Cell 347 has four retail portal records. Compare each published
+            # pointer against the on-disc offsets before exercising a reordered copy.
+            head = word(word(ARRAY + 347*4) + 4)
+            offset = head - BUFFER - 16
+            assert struct.unpack_from("<8sII", transfer, offset) == (b"portals\0", 4*0x50, 0)
+            neighbors = [353, 365, 352, 346]
+            for i, neighbor in enumerate(neighbors):
+                pos = i*0x50
+                raw_link = struct.unpack_from("<i", transfer, offset + 16 + pos + 12)[0]
+                assert raw_link == ((i+1)*0x50 if i < 3 else -1)
+                assert word(head + pos + 4) == neighbor
+                assert word(head + pos + 12) == (head + raw_link if raw_link >= 0 else 0)
+            test_chunk, test_obj = 0xCAB400, 0xCAB600
+            cpu.mem_write(test_chunk, transfer[offset:offset + 16 + 4*0x50])
+            test_head = test_chunk + 16
+            # Keep records in place and change only their links to visit 0,2,1,3.
+            for i, link in enumerate([0xA0, 0xF0, 0x50, -1]):
+                write(test_head + i*0x50 + 12, link)
+            run(0x274500, 0x274B3C, a3=0x3A0000, s2=test_chunk, s3=test_obj, sp=STACK)
+            entry = word(test_obj + 4)
+            for i in (0, 2, 1, 3):
+                assert entry == test_head + i*0x50 and word(entry + 4) == neighbors[i]
+                assert bytes(cpu.mem_read(entry + 16, 64)) == transfer[offset + 32 + i*0x50:offset + 96 + i*0x50]
+                entry = word(entry + 12)
+            assert entry == 0
             print("Full group: 23 resident cells, 953 instance links, state 9 after 12 updates")
         if scene and full_group:
             call(0x1DDD00, a0=0x370D60)
@@ -1814,8 +1849,10 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         # The parent re-reads the pose through the type-5
                         # dispatcher, then calls the same virtual move method.
                         regs, lanes = cpu.context_save(), high_lanes.copy()
-                        run(0x17AFA0, 0x17B170, a0=mover, sp=move_goal + 0x1A0)
+                        run(0x17AFA0, 0x17B158, a0=mover, sp=move_goal + 0x1A0)
                         assert get("sp") == move_goal
+                        assert bytes(cpu.mem_read(move_goal, 12)) == pose_bytes[:12]
+                        run(0x17B158, 0x17B170)
                         cpu.context_restore(regs)
                         high_lanes[:] = lanes
                         assert bytes(cpu.mem_read(animation + 0x6D0, 16)) == pose_bytes
