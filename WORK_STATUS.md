@@ -114,6 +114,8 @@ After clearing the frame wait, the original mode0 wrapper writes the frame clock
 
 The next frame begins in the same guest memory and reaches 0x279748 after original maintenance and stream polling. The explicit pending stream reply matches the held fixture, and both graphics queue positions remain 44. Second-frame callback dispatch and presentation remain open.
 
+The second frame scans eight original object slots, processes the held analog packet, updates the actor, and enters the primary camera. A private guest-memory fork reaches populated material classification using original pool constructors on supplied backing. The original VU path updates 130 vector W components. Each matches an independent maximum-absolute-coordinate calculation, and all other reference-bank bytes match. The next boundary is geometry command 0x20DD88.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
