@@ -595,6 +595,28 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             write(0x3AED5C, 0xC90000)
             assert {0x29B01C, 0x29B028} <= visited
             assert transform_copies == 96
+            # The bootstrap uses a signed byte plus one. The separate five-slot
+            # dispatcher has two indices that share one block in the original.
+            initial_state = bytes(cpu.mem_read(0x3AAEA6, 1))
+            for state, block in ((255, 0x295838), (0, 0x295870), (1, 0x2958C0),
+                                 (2, 0x295A20), (3, 0x295A64), (4, 0x295A94),
+                                 (254, 0x295A94)):
+                cpu.mem_write(0x3AAEA6, bytes([state]))
+                run(0x2957E0, block, a0=0, sp=STACK, ra=RETURN)
+            cpu.mem_write(0x3AAEA6, initial_state)
+            for mode, block in enumerate((0x2726BC, 0x2726D0, 0x272928, 0x272C6C,
+                                          0x2726BC, 0x272FDC)):
+                run(0x272668, block, a2=mode, sp=STACK, ra=RETURN)
+            for entry, blocks in (
+                (0x1812C8, (0x181340, 0x1812F8, 0x181300, 0x18130C, 0x181318, 0x181328,
+                            0x181330, 0x181354, 0x18134C, 0x181354)),
+                (0x251468, (0x251498, 0x2514A4, 0x2514BC, 0x2514C8, 0x251514, 0x2514D4,
+                            0x2514EC, 0x251504, 0x251514)),
+            ):
+                # The last item is the fallback for index == number of entries.
+                for mode, block in enumerate(blocks):
+                    run(entry, block, a1=mode, sp=STACK, ra=RETURN)
+            put(sp=STACK)
             # Replay the subject update tail with the real group-1 portals resident.
             subject, context, target = 0xCA0000, 0xCA1000, 0xCA2000
             write(0x3AAE48, context)
