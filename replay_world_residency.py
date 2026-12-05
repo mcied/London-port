@@ -215,10 +215,15 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
     def dot(a, b):
         return sum(x*y for x, y in zip(a, b))
 
+    def fpr(register):
+        bits = cpu.reg_read(register) & 0xFFFFFFFF
+        return struct.unpack("<f", struct.pack("<I", bits))[0]
+
+    submitted_fov = None
     rpc_busy = False
 
     def hook(uc, pc, _size, _):
-        nonlocal pool_backing, transform_copies
+        nonlocal pool_backing, transform_copies, submitted_fov
         if pc == stop:
             uc.emu_stop()
             return
@@ -334,6 +339,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             for i, axis in enumerate((rolled_side, rolled_up, forward)):
                 assert all(abs(a-b) < 2e-5 for a,b in zip(xyz(get("s1") + i*16), axis))
         elif pc == 0x1F1890 and get("ra") == 0x139938:
+            submitted_fov = fpr(reg.UC_MIPS_REG_F12)
             put(pc=get("ra"))  # projection and field of view
         elif pc == 0x1F1708 and get("ra") == 0x139944:
             assert uc.mem_read(get("s0") + 0x80, 64) == uc.mem_read(get("a1"), 64)
@@ -428,6 +434,25 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
     cpu.hook_add(UC_HOOK_CODE, hook)
     put(sp=STACK)
     if full_group and scene:
+        # Inspect primary-camera startup on separate storage. The transition
+        # replay below keeps its own render target and projection boundary.
+        lens, lens_stack = 0x800000, 0x804000
+        initial_cpu, initial_lanes = cpu.context_save(), high_lanes.copy()
+        run(0x1F2920, 0x1F1890, sp=lens_stack, v0=lens)
+        assert get("a0") == lens and get("ra") == 0x1F1454
+        assert struct.unpack("<2f", cpu.mem_read(lens + 0xDC, 8)) == (640, 448)
+        aspect = struct.unpack("<f", cpu.mem_read(lens + 0x314, 4))[0]
+        assert math.isclose(aspect, 4/3, rel_tol=1e-6)
+        initial_fov = fpr(reg.UC_MIPS_REG_F12)
+        assert math.isclose(initial_fov, 56.36, abs_tol=1e-5)
+        run(0x1F1454, 0x1F1468)  # original near/far stores after projection
+        run(0x1F1890, 0x308138, sp=lens_stack, a0=lens)
+        assert math.isclose(fpr(reg.UC_MIPS_REG_F12), math.radians(initial_fov)/2, abs_tol=1e-6)
+        assert fpr(reg.UC_MIPS_REG_F20) == 480
+        run(0x1F19A0, 0x1F19D4, sp=lens_stack, a0=lens)
+        assert (fpr(reg.UC_MIPS_REG_F2), fpr(reg.UC_MIPS_REG_F0)) == (4, 100000)
+        cpu.context_restore(initial_cpu)
+        high_lanes[:] = initial_lanes
         cpu.mem_write(0xC94000, b"\xa5" * 0x1D0)
         call(0x29AF58, a0=1, a1=0)
         assert word(0x3AAE70) == 0
@@ -1490,14 +1515,20 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     field_sizes = ((1, 12), (32, 12), (4, 16), (8, 4),
                                    (16, 4), (2, 8), (128, 4))
                     cursor, positions, position = 4, [], None
+                    fov_samples, sample_fov = [], None
                     while cursor < index:
                         mask = payload[cursor]
                         cursor += 1
-                        if mask & 1:
-                            position = struct.unpack_from("<3f", payload, cursor)
-                        assert position is not None
+                        for bit, width in field_sizes:
+                            if mask & bit:
+                                if bit == 1:
+                                    position = struct.unpack_from("<3f", payload, cursor)
+                                elif bit == 8:
+                                    sample_fov = struct.unpack_from("<f", payload, cursor)[0]
+                                cursor += width
+                        assert position is not None and sample_fov is not None
                         positions.append(position)
-                        cursor += sum(width for bit, width in field_sizes if mask & bit)
+                        fov_samples.append(sample_fov)
                     assert cursor == index
                     transit = mission_buffer + pos
                     padding = payload_size - index
@@ -1538,6 +1569,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     # the original clock by a supplied binary32 step of 1/60 second.
                     for tick in range(len(positions) + 3):
                         cpu.mem_write(0x3741FC, struct.pack("<f", 1/60 if tick else 0))
+                        submitted_fov = None
                         call(0x29A4C8, a0=0)
                         elapsed = struct.unpack("<f", cpu.mem_read(subject + 0x468, 4))[0]
                         frame = int(struct.unpack("<f", struct.pack("<f", elapsed * 60))[0])
@@ -1545,6 +1577,12 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         if frame < len(positions):
                             assert xyz(subject + 0x300) == positions[frame]
                             assert word(subject + 0x2C0) == 1
+                            assert struct.unpack("<f", cpu.mem_read(subject + 0x328, 4))[0] == fov_samples[frame]
+                            active_fov = struct.unpack("<f", cpu.mem_read(subject + 0x1C0, 4))[0]
+                            duration = struct.unpack("<f", cpu.mem_read(subject + 0x46C, 4))[0]
+                            weight = 0 if word(0x35D848) else min(elapsed, duration) / duration
+                            expected_fov = (1-weight)*fov_samples[frame] + weight*active_fov
+                            assert submitted_fov is not None and math.isclose(submitted_fov, expected_fov, abs_tol=2e-5)
                         else:
                             assert word(subject + 0x2C0) == 0
                         call(0x213988, a0=subject)
