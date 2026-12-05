@@ -127,6 +127,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
     # obeys FCSR, so use TRUNC.W.S with the original source and destination.
     for pc, original in (
         (0x13973C, 0x46000824),  # camera motion sample
+        (0x16EB78, 0x46000064),  # vehicle handler timer
         (0x1B265C, 0x460000A4),  # waypoint source cell
         (0x266FE8, 0x46000824),  # vehicle impact sound and math helpers
         (0x30A608, 0x46006024),
@@ -151,6 +152,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
     # finite, nonnegative operands generic unary operations use Fs.
     for pc, original, unary in ((0x137874, 0x46040016, 0x46002016),
                                 (0x1378A8, 0x460D0344, 0x46006B44),
+                                (0x1C869C, 0x46030016, 0x46001816),
                                 (0x1693D8, 0x4603A816, 0x46001816),
                                 (0x1694C4, 0x4603A816, 0x46001816),
                                 (0x1695FC, 0x4603A816, 0x46001816),
@@ -2314,6 +2316,53 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                             assert word(mover + 0x50) == 0 and word(collision + 0x20) == 362
                             # Detach looks up the cell from a different, embedded vehicle
                             # tracker. Keep the outer ID at 361 in every trial.
+                            # The controller-driven actor class uses a vehicle wrapper
+                            # at +0x94. Isolate the subsequent default-class clip control.
+                            input_state = bytes(cpu.mem_read(0x100000, 0xD00000))
+                            input_regs, input_lanes = cpu.context_save(), high_lanes.copy()
+                            write(mover + 0x448, 0x3C7FB8)
+                            assert word(0x3C7FB8 + 0x94) == 0x18A388
+                            cpu.mem_write(mover + 0x918, struct.pack("<f", 6))
+                            for field in (0x968, 0x5FC, 0x46C, 0x9C, 0x6C, 0x3B8, 0x260, 0x3BC, 0x3D8):
+                                write(mover + field, 0)
+                            write(animation + 0xD8, -1)
+                            cpu.mem_write(0x3741F8, struct.pack("<f", 1))
+                            pad = word(0x3A5D60)
+                            assert pad == 0x3DC238
+                            call(0x278A28)
+                            assert word(0x3DCA38) == 3 and word(0x3DCA3C) & 0xFFFF == 0xFFFF
+                            # Raw hardware button bytes are active low. The game's decoder
+                            # places their first byte in the high half of the held mask.
+                            for raw, mask, suppress in ((b"\xff\xff", 0, 0), (b"\xdf\xff", 0x2000, 0),
+                                                        (b"\xff\xef", 0x10, 0), (b"\xff\xdf", 0x20, 1),
+                                                        (b"\xff\xdf", 0x20, 0)):
+                                cpu.mem_write(0xDB9000, raw)
+                                run(0x2A36A8, 0x2A37F0, a2=0x3DCA38, a3=0xDB9000, t0=pad)
+                                assert word(pad + 8) & 0xFFFF == mask
+                                write(0x3A3F60, suppress)
+                                if suppress or mask != 0x20:
+                                    run(0x193730, 0x193864, s0=mover, sp=STACK)
+                                    assert word(mover + 0x50) == 0
+                            write(hit_transform + 0x10, 0xDB6800)  # Empty model-node table.
+                            write(hit_object + 0x20, 362)
+                            write(hit_object + 0x30, 1)
+                            write(hit_object + 0x50, 362)
+                            write(hit_object + 0x54, 0x3C8DE8)
+                            write(0x3AED5C, 0xDB0000)
+                            write(0x3B7E90, hit_object)
+                            cpu.mem_write(hit_object + 0x70, bytes(16))
+                            run(0x193730, 0x18A388, s0=mover, sp=STACK)
+                            assert get("ra") == 0x193848
+                            run(0x18A388, 0x16EB10)
+                            assert get("ra") == 0x18A508
+                            run(0x16EB10, 0x16EF8C)
+                            assert get("a1") == 15 and word(mover + 0x50) == 0
+                            run(0x16EF8C, 0x16EF94)
+                            assert get("v0") == 1 and word(mover + 0x50) == 15
+                            cpu.mem_write(0x100000, input_state)
+                            del input_state
+                            cpu.context_restore(input_regs)
+                            high_lanes[:] = input_lanes
                             # One active animation channel, four frames, forward playback.
                             channel = animation + 0xB0
                             write(animation + 0x4C, 0)
