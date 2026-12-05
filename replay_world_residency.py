@@ -1426,10 +1426,52 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     added = publications[lengths2[0]:]
                     assert len(added) == 17 and added[:4] == [364, 572, 363, 362]
                     assert all(word(ARRAY + cell*4) for cell in expected + added)
-                    call(0x2703E8, a0=slot2)
-                    assert get("v0") == 1 and word(slot2) == 0
+                    # Exercise the original eight-slot selector at its desired-list
+                    # boundary. The scores and pressure slots are controlled inputs.
+                    records = bytes(cpu.mem_read(SLOT, 8 * 0x1C))
+                    def select_under_pressure(group, score, flag_a, flag_b, end):
+                        write(STACK + 0x200, 1)
+                        write(STACK + 0x204, group)
+                        write(STACK + 0x224, score)
+                        write(STACK + 0x24C, STACK + 0x200)
+                        write(0x3A433C, flag_a)
+                        write(0x3A4344, flag_b)
+                        run(0x26FCC0, end, sp=STACK, s0=1, s7=2)
+
+                    states = [9, 4, 9, 5, 9, 6, 9, 9]
+                    scores = [4, -50, 20, 10, 10, -60, 40, 30]
+                    for i, (group, state, score) in enumerate(zip([1, 11, 12, 13, 14, 15, 16, 17], states, scores)):
+                        slot = SLOT + i * 0x1C
+                        write(slot, group)
+                        write(slot + 4, state)
+                        write(slot + 8, score)
+                    for flag_a, flag_b, boundary in [(0, 0, 19), (1, 0, 6), (0, 1, 6)]:
+                        select_under_pressure(2, boundary, flag_a, flag_b, 0x26FFD0)
+                        assert get("s3") == 4
+                        select_under_pressure(2, boundary + 1, flag_a, flag_b, 0x2703E8)
+                        assert get("a0") == SLOT + 3 * 0x1C and get("s3") == 10
+
+                    # Keep the real groups in slots 0 and 1. Six busy slots
+                    # force replacement before the next request can be issued.
+                    cpu.mem_write(SLOT, records)
+                    for i in range(2, 8):
+                        slot = SLOT + i * 0x1C
+                        write(slot, 10 + i)
+                        write(slot + 4, 4)
+                    write(SLOT + 8, 4)
+                    write(slot2 + 8, 10)
+                    select_under_pressure(183, 20, 0, 0, 0x2703E8)
+                    assert get("a0") == slot2
+                    run(0x2703E8, 0x26E050)
+                    assert (get("a0"), get("a1")) == (183, 20) and word(slot2) == 0
                     assert all(word(ARRAY + cell*4) == 0 for cell in added)
                     assert all(word(ARRAY + cell*4) == obj for cell, obj in group1_entries.items())
+                    count_before_reuse = len(sends)
+                    run(0x26E050, 0x26FF48)
+                    assert len(sends) == count_before_reuse + 1
+                    assert request["user"] == slot2 and request["path"] == "bigfiles\\183.big"
+                    assert word(sends[-1][0] + 0x6C) == buf
+                    print("Full selector retired group 2 and requested group 183 in its slot and transfer buffer")
                     cross_group(361)
                     print("361 -> 362 opened on the second group-2 update and closed after group-2 retirement")
                     for seq, original_len in zip(observed2, lengths2):
