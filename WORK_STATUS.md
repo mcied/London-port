@@ -483,3 +483,25 @@ After the detach cases that produce cell ID zero, a controlled call through the 
 The original animation query supplies progress to the detach state switch. The fixture provides an active four-frame channel. At frame three, a matching previous progress of 0.75 and a live attachment allow state 0x0f to call the detach method. Previous progress 0.9, progress exactly 0.5, a missing attachment or state 0x10 bypass it in their respective controls. The native path then produces the existing outcomes for resident, retired and absent embedded vehicle cells. Qwen4 predicted all five dispatch decisions from the tested conditions.
 
 The campaign test separately resumes at the original phase-2 filename branch with controlled cutscene storage. Campaign entry 8 resolves the mark7 archive, issues its original read and completes with the expected checksum and first record header. Both direct and IOP delivery use the same lookup and EE completion path. The actor and camera still hold their stale IDs at the reservation boundary. The camera still holds 361 at the mark7 transfer boundary. This test stops before archive playback.
+
+### The cutscene camera header and the cached cell
+
+After the original mark7 read passes its checksum, the record reader consumes all nine leading CHARVIS records and reaches the CAM_DAT record. The replay matches the header bytes to the local disc and observes the original copy to cutscene +0x1474. Cell 361 still has no resident object and both the camera tracker and published camera ID remain 361 at that boundary. The diagnostic ends before camera-track playback.
+
+### Original OutCar event and the effects-file read
+
+The original animation decoder maps the retail OutCar tag to event 20. Its handler clears the actor's exit flag and keeps the attachment pointer while it reads the embedded tracker and writes the primary ID and both mirrors. With the vehicle's outer ID fixed at 361, a resident embedded ID 361 gives three IDs of 361. Retired 362, zero and -1 each give three IDs of zero. This event is separate from the later clip-driven detach that clears the attachment.
+
+The phase-2 cleanup diagnostic supplies empty effects pools and idle DMA state, then lets the original EE request read CUTfx.txt. The 95,627-byte transfer has a direct portion of 95,616 bytes and an 11-byte reply tail. The original completion code assembles the file and verifies its checksum. Camera cell 361 is still cached with no resident object at the return from that read. The mark7 archive test starts separately at the filename branch, after this effects-parser boundary.
+
+### Phase-4 hold and camera teardown
+
+The original cutscene hold causes phase 4 to bypass camera publication while still reaching the streaming update. With hold set, the test plants an old global ID of 360 and the scheduler preserves it. The separate release-only control clears the hold, reaches the original publisher and publishes 361 even though cell 361 has no resident object.
+
+The actual teardown caller at 0x299eac clears the hold and immediately invokes the camera subject reset at 0x299ebc. At return the camera tracker flag is zero and its ID is -1, while the published global still holds its old value 361. The separately seeded actor primary and mirror retain 361. A subsequent original camera publication writes -1 to the global. Qwen4 predicted the two global values. The observed source of the behavior is the software tracker and publisher, independent of the model's speculation about the graphics pipeline.
+
+### Held controller input and the vehicle-state request
+
+The original pad decoder maps raw active-low bytes FF DF to the internal mask 0x20. The standard pad button field identifies that physical button as Circle. Release, D-pad Right and Triangle are independent controls. [PS2SDK pad definitions](https://github.com/ps2dev/ps2sdk/blob/master/ee/rpc/pad/include/libpad.h)
+
+The tested actor class queries mask 0x20 in its held-button field at controller +8. Its original vehicle-method dispatch reaches the actor-state setter, which accepts state 0x0f in the controlled fixture. This observes the request before the later animation-driven detach. An input-inhibit control does not dispatch it. The default-class animation and detach controls are separate because the two classes use different virtual wrappers.

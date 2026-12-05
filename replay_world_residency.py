@@ -127,6 +127,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
     # obeys FCSR, so use TRUNC.W.S with the original source and destination.
     for pc, original in (
         (0x13973C, 0x46000824),  # camera motion sample
+        (0x16EB78, 0x46000064),  # vehicle handler timer
         (0x1B265C, 0x460000A4),  # waypoint source cell
         (0x266FE8, 0x46000824),  # vehicle impact sound and math helpers
         (0x30A608, 0x46006024),
@@ -151,6 +152,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
     # finite, nonnegative operands generic unary operations use Fs.
     for pc, original, unary in ((0x137874, 0x46040016, 0x46002016),
                                 (0x1378A8, 0x460D0344, 0x46006B44),
+                                (0x1C869C, 0x46030016, 0x46001816),
                                 (0x1693D8, 0x4603A816, 0x46001816),
                                 (0x1694C4, 0x4603A816, 0x46001816),
                                 (0x1695FC, 0x4603A816, 0x46001816),
@@ -2313,7 +2315,54 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                             run(0x1684E4, 0x1690F0)
                             assert word(mover + 0x50) == 0 and word(collision + 0x20) == 362
                             # Detach looks up the cell from a different, embedded vehicle
-                            # tracker. Keep the outer ID at 361 in all three trials.
+                            # tracker. Keep the outer ID at 361 in every trial.
+                            # The controller-driven actor class uses a vehicle wrapper
+                            # at +0x94. Isolate the subsequent default-class clip control.
+                            input_state = bytes(cpu.mem_read(0x100000, 0xD00000))
+                            input_regs, input_lanes = cpu.context_save(), high_lanes.copy()
+                            write(mover + 0x448, 0x3C7FB8)
+                            assert word(0x3C7FB8 + 0x94) == 0x18A388
+                            cpu.mem_write(mover + 0x918, struct.pack("<f", 6))
+                            for field in (0x968, 0x5FC, 0x46C, 0x9C, 0x6C, 0x3B8, 0x260, 0x3BC, 0x3D8):
+                                write(mover + field, 0)
+                            write(animation + 0xD8, -1)
+                            cpu.mem_write(0x3741F8, struct.pack("<f", 1))
+                            pad = word(0x3A5D60)
+                            assert pad == 0x3DC238
+                            call(0x278A28)
+                            assert word(0x3DCA38) == 3 and word(0x3DCA3C) & 0xFFFF == 0xFFFF
+                            # Raw hardware button bytes are active low. The game's decoder
+                            # places their first byte in the high half of the held mask.
+                            for raw, mask, suppress in ((b"\xff\xff", 0, 0), (b"\xdf\xff", 0x2000, 0),
+                                                        (b"\xff\xef", 0x10, 0), (b"\xff\xdf", 0x20, 1),
+                                                        (b"\xff\xdf", 0x20, 0)):
+                                cpu.mem_write(0xDB9000, raw)
+                                run(0x2A36A8, 0x2A37F0, a2=0x3DCA38, a3=0xDB9000, t0=pad)
+                                assert word(pad + 8) & 0xFFFF == mask
+                                write(0x3A3F60, suppress)
+                                if suppress or mask != 0x20:
+                                    run(0x193730, 0x193864, s0=mover, sp=STACK)
+                                    assert word(mover + 0x50) == 0
+                            write(hit_transform + 0x10, 0xDB6800)  # Empty model-node table.
+                            write(hit_object + 0x20, 362)
+                            write(hit_object + 0x30, 1)
+                            write(hit_object + 0x50, 362)
+                            write(hit_object + 0x54, 0x3C8DE8)
+                            write(0x3AED5C, 0xDB0000)
+                            write(0x3B7E90, hit_object)
+                            cpu.mem_write(hit_object + 0x70, bytes(16))
+                            run(0x193730, 0x18A388, s0=mover, sp=STACK)
+                            assert get("ra") == 0x193848
+                            run(0x18A388, 0x16EB10)
+                            assert get("ra") == 0x18A508
+                            run(0x16EB10, 0x16EF8C)
+                            assert get("a1") == 15 and word(mover + 0x50) == 0
+                            run(0x16EF8C, 0x16EF94)
+                            assert get("v0") == 1 and word(mover + 0x50) == 15
+                            cpu.mem_write(0x100000, input_state)
+                            del input_state
+                            cpu.context_restore(input_regs)
+                            high_lanes[:] = input_lanes
                             # One active animation channel, four frames, forward playback.
                             channel = animation + 0xB0
                             write(animation + 0x4C, 0)
@@ -2339,7 +2388,12 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                                 run(0x17B530, stop_pc, s2=mover, sp=STACK)
                                 assert word(mover + 0x1CC) == (hit_object if linked else 0)
                             write(mover + 0x50, 15)
-                            for embedded in (361, 362, 0):
+                            event_record = 0xDA8040
+                            assert string(0x356C40) == b"OutCar"
+                            cpu.mem_write(event_record, string(0x356C40).ljust(36, b"\0"))
+                            call(0x11F048, a0=event_record, sp=STACK)
+                            assert get("v0") == 0x14
+                            for embedded in (361, 362, 0, 0xFFFFFFFF):
                                 write(mover + 0x1CC, hit_object)
                                 write(mover + 0xE8, 361)
                                 write(mover + 0xEC, 361)
@@ -2347,8 +2401,18 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                                 cpu.mem_write(0xDA8000, struct.pack("<4f", *source_pos, 1))
                                 write(hit_object + 0x54, 0x3C8DE8)
                                 call(0x1C1FB8, a0=hit_object + 0x30, a1=0xDA8000, a2=embedded)
-                                run(0x17B530, 0x17A740, s2=mover, sp=STACK)
                                 cell = 361 if embedded == 361 else 0
+                                # The named event resets IDs but retains the attachment.
+                                prior_flag = word(mover + 0x264)
+                                write(mover + 0x264, 1)
+                                call(0x16CAA0, a0=mover, a1=event_record, sp=STACK)
+                                assert word(mover + 0x264) == 0 and word(mover + 0x1CC) == hit_object
+                                assert word(mover + 0xE8) == word(mover + 0xEC) == word(collision + 0x20) == cell
+                                write(mover + 0x264, prior_flag)
+                                write(mover + 0xE8, 361)
+                                write(mover + 0xEC, 361)
+                                write(collision + 0x20, 362)
+                                run(0x17B530, 0x17A740, s2=mover, sp=STACK)
                                 assert word(mover + 0x1CC) == 0 and word(hit_object + 0x20) == 361
                                 assert word(hit_object + 0x50) == embedded
                                 assert word(mover + 0xE8) == word(mover + 0xEC) == word(collision + 0x20) == cell
@@ -2827,6 +2891,67 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     run(0x29A188, 0x2FFA70, sp=STACK, s6=0x3B0000, s5=0x3A0000, s2=0)
                     assert get("ra") == 0x2982D8 and word(ARRAY + 361*4) == 0
                     assert word(subject + 0x150) == word(0x38CED4) == 361
+                    # Phase 2's effects cleanup uses a manager with three pools. Supply one
+                    # free entry to each and an empty effects table; there are no live callbacks.
+                    effects = arena + 0x600000
+                    effects_heap = effects + 0x10000
+                    write(0x3732A8, effects)
+                    write(0x3BB178, effects)
+                    write(0x3732A4, effects_heap)
+                    for offset, pool in ((0x300, 0x80000), (0x95C, 0x81000), (0x974, 0x82000)):
+                        write(effects + offset, 1)
+                        write(effects + offset + 8, effects + pool)
+                    old_table = effects + 0x83000
+                    write(0x3ADD08, old_table)
+                    # The initializer accesses the original DMA channel registers as idle.
+                    cpu.mem_map(0x10000000, 0x10000)
+                    # EE MADD writes its low product-plus-accumulator into rd as well as LO.
+                    assert word(0x2FD304) == 0x714B1800
+                    cpu.mem_write(0x2FD304, struct.pack("<I", 0x714B0000))
+                    product = cpu.hook_add(UC_HOOK_CODE, lambda *_: put(v1=get("lo")),
+                                           begin=0x2FD308, end=0x2FD308)
+                    run(0x2FFA70, 0x29DE38, a0=effects)
+                    assert get("a0") == 0  # Empty table has no backing allocation.
+                    run(get("ra"), 0x29DF48)
+                    assert get("a0") == old_table
+                    run(get("ra"), 0x29DE98)
+                    assert get("a0") == 12
+                    run(get("ra"), 0x29DED8, v0=effects + 0x84000)
+                    assert get("a0") == 19 * 4
+                    run(get("ra"), 0x2A6890, v0=effects + 0x84100)
+                    cpu.hook_del(product)
+                    cpu.mem_write(0x2FD304, struct.pack("<I", 0x714B1800))
+                    cpu.mem_unmap(0x10000000, 0x10000)
+                    assert string(get("a0")) == b"newsfx/CUTfx.txt" and get("ra") == 0x1EDF6C
+                    # Reset the transfer rings before the two separately seeded parser fixtures.
+                    fx_context = cpu.context_save()
+                    write(0x3AD030, arena + 0x710000)
+                    write(0x3AD034, arena + 0x714000)
+                    call(0x2A0678)
+                    write(0x3ACC0C, 16)
+                    cpu.context_restore(fx_context)
+                    run(0x2A6890, 0x29DDB0)
+                    assert (get("a0"), get("a1")) == (64, 95627)
+                    fx_buffer = effects + 0xA0000
+                    run(get("ra"), 0x2A2328, v0=fx_buffer)
+                    fx_desc = sends[-1][0]
+                    fx_reply, fx_sector, fx_size, dest, fx_sum = struct.unpack(
+                        "<5I", cpu.mem_read(fx_desc + 0x60, 20))
+                    assert (fx_sector, fx_size, dest) == (1252787, 95627, fx_buffer)
+                    if pfs_iop:
+                        PfsWorker(iso, cpu, PACK // 2048).deliver(fx_desc, fx_reply)
+                    else:
+                        with iso.open("rb") as disc:
+                            disc.seek(PACK + fx_sector*2048)
+                            direct_size = fx_size & ~63
+                            cpu.mem_write(fx_buffer, disc.read(direct_size))
+                            cpu.mem_write(fx_reply, disc.read(fx_size - direct_size))
+                        write(fx_reply + 0x40, fx_size - direct_size)
+                        write(fx_reply + 0x44, 0)
+                    run(0x2A2328, 0x1EDF6C)
+                    assert get("v0") == fx_buffer and checksum_passes[-1] == (fx_sum, fx_sum)
+                    assert word(subject + 0x150) == word(0x38CED4) == 361 and not word(ARRAY + 361*4)
+                    print("Phase 2 cleared the empty effects pools and read CUTfx with camera cell 361 still cached")
                     # Resume at the filename branch with a supplied cutscene object. The prior
                     # view stops at effects cleanup; this control covers the separate archive read.
                     cutscene = 0xC90000
@@ -2861,7 +2986,58 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     run(0x2A2328, 0x27DCA8)
                     assert checksum_passes[-1] == (word(desc + 0x70), word(desc + 0x70))
                     assert string(archive_buffer) == b"CHARVIS"
+                    header_pos = archive_buffer
+                    for _ in range(9):
+                        assert string(header_pos) == b"CHARVIS"
+                        header_pos += 16 + word(header_pos + 8)
+                    assert bytes(cpu.mem_read(header_pos, 48)) == camera_headers[archive_sector][0]
+                    # Run the record loop from its first CHARVIS through the CAM_DAT stores.
+                    run(0x27DCA8, 0x27DCDC)
+                    assert get("s3") == header_pos
+                    run(0x27DCDC, 0x27E1C4)
+                    assert bytes(cpu.mem_read(cutscene + 0x1474, 8)) == bytes(cpu.mem_read(header_pos + 24, 8))
+                    assert word(ARRAY + 361*4) == 0
                     assert word(subject + 0x150) == word(0x38CED4) == 361
+                    # Phase 0 installs the streaming hold. Phase 4 calls the ordinary scheduler.
+                    # Leave its other camera-read guards open on a positively identified retired cell.
+                    put(sp=STACK)
+                    call(0x270A40)
+                    assert word(0x3A4330) == word(0x3A4368) == 1
+                    write(0x391F84, 0)
+                    write(0x3AB068, 0)
+                    write(0x3AE33C, 1)
+                    write(0x3A442C, 1)
+                    write(0x3AAFF0, 4)
+                    write(0x38CED4, 360)  # Distinguish a fresh publication from the prior cache.
+                    def phase4_camera_guard():
+                        run(0x29A188, 0x2712E4, sp=STACK, s6=0x3B0000, s5=0x3A0000, s2=0)
+                        assert word(subject + 0x150) == 361 and word(ARRAY + 361*4) == 0
+                    phase4_camera_guard()
+                    run(0x2712E4, 0x27161C)
+                    run(0x27161C, 0x298470)
+                    assert word(0x38CED4) == 360
+                    # Separate control: the game's release helper clears the hold, which lets the
+                    # same scheduler republish the tracked ID without consulting cell residency.
+                    call(0x270A80, sp=STACK)
+                    assert word(0x3A4368) == 0
+                    phase4_camera_guard()
+                    run(0x2712E4, 0x213988)
+                    assert get("ra") == 0x271308
+                    run(0x213988, 0x271308)
+                    assert get("v0") == word(0x38CED4) == 361 and word(ARRAY + 361*4) == 0
+                    # In the actual teardown caller the release is followed immediately by
+                    # the subject reset. The cached global changes at its next publication.
+                    call(0x270A40, sp=STACK)
+                    run(0x299EA0, 0x137F20, sp=STACK, v0=2)
+                    assert get("a0") == subject and get("ra") == 0x299EC4
+                    assert word(0x3A4368) == 0 and word(subject + 0x150) == 361
+                    run(0x137F20, 0x299EC4)
+                    assert word(tracker + 0x20) == word(actor + 0xE8) == 361
+                    assert word(subject + 0x130) == 0 and word(subject + 0x150) == 0xFFFFFFFF
+                    assert word(0x38CED4) == 361
+                    call(0x213988, a0=subject)
+                    assert word(0x38CED4) == 0xFFFFFFFF and word(ARRAY + 361*4) == 0
+                    print("Phase 4 skipped camera publication while held; the release control republished retired cell 361")
                     print("Campaign cutscene ID 11 kept all slots; ID 8 retired camera group 1 and reserved slot 0")
                     cpu.mem_unmap(arena, 0x800000)
                     pool_limit = BUFFER
