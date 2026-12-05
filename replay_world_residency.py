@@ -223,6 +223,13 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             checksum_passes.append((get("a3") & 0xFFFFFFFF, get("v1") & 0xFFFFFFFF))
         elif pc == 0x26DEE0:  # EE ei; interrupt state is outside this replay
             put(pc=pc + 4)
+        elif pc == 0x311A98 and get("a0") in (0x3A8A40, 0x3A8A80):
+            assert get("a1") == 0 and get("a2") == 16
+            uc.mem_write(get("a0"), bytes(16))
+            put(v0=get("a0"), pc=get("ra"))
+        elif pc == 0x29DE98 and get("ra") == 0x29AFD4:
+            assert get("a0") == 0x1D0
+            put(v0=0xC94000, pc=get("ra"))
         elif pc == 0x29DED8:
             tables = {resident_capacity * 4: ARRAY, (0x57E4 - 3000) * 4: texture_table}
             put(v0=tables[get("a0")], pc=get("ra"))
@@ -287,6 +294,14 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
 
     cpu.hook_add(UC_HOOK_CODE, hook)
     put(sp=STACK)
+    if full_group and scene:
+        cpu.mem_write(0xC94000, b"\xa5" * 0x1D0)
+        call(0x29AF58, a0=1, a1=0)
+        assert word(0x3AAE70) == 0
+        call(0x29AF58, a0=1, a1=0xFFFF)
+        owner = word(0x3AAE70)
+        assert owner == 0xC94000 and word(owner + 0xC4) == 0
+        assert word(owner + 0x118) == 0xA5A5A5A5
     call(0x2A41A0, a0=0x851000, a1=3000, a2=0x57E4)
     write(0x3ADE30, get("v0"))
     assert word(0x851008) == texture_table
@@ -473,6 +488,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
         if scene and full_group:
             call(0x1DDD00, a0=0x370D60)
             write(0x3AED5C, 0xC90000)
+            assert {0x29B01C, 0x29B028} <= visited
             assert transform_copies == 96
             # Compare current-cell inputs against the same fully resident group.
             saved_ram = bytes(cpu.mem_read(0x100000, 0xD00000))
@@ -486,16 +502,19 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                 high_lanes[:] = saved_lanes
                 del sends[before:]
                 request.clear()
-                owner = 0xC94000
                 write(owner + 0x118, current_cell)
                 write(owner + 0xC4, 0x3FC90FDA)
                 write(0x3A9A14, 0x23)
                 write(0x3AE33C, 1)
-                call(0x296090, a0=owner)
+                write(0x3AAF68, 4)
+                write(0x3AAF6C, 0)
+                call(0x2970D8, a0=0)
                 assert get("v0") == 0 and len(sends) == before
                 assert word(0x3A4348) == current_cell and word(0x3A434C) & 0x7FFFFFFF == 0
                 assert word(0x3A4330) == 1 and word(0x3AAF00) == 1
-                call(0x296090, a0=owner)
+                call(0x2970D8, a0=0)
+                assert {0x297490, 0x297494} <= visited
+                assert word(0x3AAF68) == 4
                 assert len(sends) == before + 1 and request["path"] == f"bigfiles\\{next_group}.big"
                 assert request["user"] == SLOT + 0x1C and word(SLOT + 4) == 9
                 assert word(ARRAY + 360 * 4) and word(ARRAY + 361 * 4)
