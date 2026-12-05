@@ -413,3 +413,9 @@ The replay explicitly calls the actor reset at 0x1702d8 with a controlled refere
 The original startup caller supplies a 640 by 448 viewport, aspect ratio 4/3 and vertical field of view 56.36 degrees. The lens path reaches the original tangent call with half that angle in radians. A separate original depth routine reads the near and far distances as 4 and 100000.
 
 For both tested mission transitions, the replay decodes the MTN9 field-of-view samples from the local disc and observes the value passed to the projection call. It verifies the blend of the scripted field of view and the active camera field of view at each active transition tick. The projection call used by the transition still ends at the diagnostic boundary.
+
+### Reset sentinel and clipping-field controls
+
+In the same actor state, the original update at 0x17b170 bypasses reset for zero and retired positive ID 362. ID -1 takes the real reset path and restores 361. Re-entering camera mode then publishes 361. This checks the caller's exact sentinel and leaves the producer of that sentinel after a stale positive ID as a separate question.
+
+A controlled near-plane change from 4 to 8 reaches the original depth reader, while the tangent input stays at half the original field-of-view angle. Qwen4 predicted a narrower FOV and treated viewport fields as clipping distances. The original read addresses and register observations distinguish the clipping and angle paths.
