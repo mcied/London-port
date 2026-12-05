@@ -824,6 +824,8 @@ The ordinary menu's own readiness comes from the original curtain update. With a
 
 Continuing the neutral root setup reuses the registered root, the existing caption and transform layout objects, and the native animation queue. The original callbacks submit four CPU animations with durations 7, 5, 5 and 12, then set the one-shot latch. Both replays stop before input dispatch with option 5 still focused. The setup makes no asset request or draw submission.
 
+Thirteen subsequent neutral updates exercise the original CPU animation queue. The transform and button fade retire on tick 5, the caption update on tick 7 and the root fade on tick 12. The queue remains empty on tick 13 and the one-shot latch gets no further writes. The original job allocator records no fresh allocations, option 5 stays focused and both delivery paths stop before graphics submission.
+
 After the same crossing, the original actor prologue at 0x167e78 publishes Mark's still-interior model joint 15 to actor +0x350. The original store at 0x1684a8 copies primary cell 3948 into actor +0xe8. From the new tracker position, the independent query at 0x1684cc traces back through cells 3948 and 3940 to the model point. Its successful return writes 3940 into actor +0xec at 0x1684e0. The primary tracker remains 3948. Both pose controls reproduce the split with their own original model-derived positions.
 
 Changing the model position through the original type-2 notification and translation stores brings its evaluated joint to the exterior waypoint. The same secondary query now visits only cell 3948 and succeeds. The primary tracker and both actor cell fields then agree at 3948. Direct and IOP agree for the two evaluated poses.
@@ -1058,6 +1060,8 @@ A continuation supplies the intact Mark cast file from authored Mission 10 row 9
 The next paired checkpoint completes the original attached-player call and reaches the later dispatch at 0x193ad8, with the vehicle and rendered camera still in cell 3327. The replay executes the taken branch's original delay-slot store separately to avoid a reserved-instruction trap from the scalar emulator. The original call at 0x188940 then links to 0x188948 and enters 0x16d870 with the active actor. It returns to the player path. The replay stops before the next virtual call because the private actor fixture has no component at actor +0x34.
 
 The next continuation runs the original action packet constructor at 0x1003b0 for the actor's embedded component. The original virtual call at 0x193ae0 now dispatches to 0x100740 with the live Mark runtime, binds that runtime and returns to the phase-7 gameplay caller at 0x29a594. Both replay paths agree and JAKE and the camera remain in cell 3327. This checkpoint verifies the player update return before the later animation and viewport work.
+
+The original startup entry at 0x118710 initializes four animation lists. Each published pointer names a separate self-linked sentinel. With these in place, both replay paths proceed through the native list clear, visit two model runtimes through 0x110110 and reach the caller again for each. The replay uses the scalar adapter for the vector loads, stores and arithmetic. The checkpoint still uses the earlier private viewport fixture, so it establishes list and dispatch behavior ahead of the original camera matrix and full-frame checks.
 
 ### Vehicle camera entry and first lookup
 
