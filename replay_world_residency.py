@@ -2313,7 +2313,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                             run(0x1684E4, 0x1690F0)
                             assert word(mover + 0x50) == 0 and word(collision + 0x20) == 362
                             # Detach looks up the cell from a different, embedded vehicle
-                            # tracker. Keep the outer ID at 361 in all three trials.
+                            # tracker. Keep the outer ID at 361 in every trial.
                             # One active animation channel, four frames, forward playback.
                             channel = animation + 0xB0
                             write(animation + 0x4C, 0)
@@ -2339,7 +2339,12 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                                 run(0x17B530, stop_pc, s2=mover, sp=STACK)
                                 assert word(mover + 0x1CC) == (hit_object if linked else 0)
                             write(mover + 0x50, 15)
-                            for embedded in (361, 362, 0):
+                            event_record = 0xDA8040
+                            assert string(0x356C40) == b"OutCar"
+                            cpu.mem_write(event_record, string(0x356C40).ljust(36, b"\0"))
+                            call(0x11F048, a0=event_record, sp=STACK)
+                            assert get("v0") == 0x14
+                            for embedded in (361, 362, 0, 0xFFFFFFFF):
                                 write(mover + 0x1CC, hit_object)
                                 write(mover + 0xE8, 361)
                                 write(mover + 0xEC, 361)
@@ -2347,8 +2352,18 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                                 cpu.mem_write(0xDA8000, struct.pack("<4f", *source_pos, 1))
                                 write(hit_object + 0x54, 0x3C8DE8)
                                 call(0x1C1FB8, a0=hit_object + 0x30, a1=0xDA8000, a2=embedded)
-                                run(0x17B530, 0x17A740, s2=mover, sp=STACK)
                                 cell = 361 if embedded == 361 else 0
+                                # The named event resets IDs but retains the attachment.
+                                prior_flag = word(mover + 0x264)
+                                write(mover + 0x264, 1)
+                                call(0x16CAA0, a0=mover, a1=event_record, sp=STACK)
+                                assert word(mover + 0x264) == 0 and word(mover + 0x1CC) == hit_object
+                                assert word(mover + 0xE8) == word(mover + 0xEC) == word(collision + 0x20) == cell
+                                write(mover + 0x264, prior_flag)
+                                write(mover + 0xE8, 361)
+                                write(mover + 0xEC, 361)
+                                write(collision + 0x20, 362)
+                                run(0x17B530, 0x17A740, s2=mover, sp=STACK)
                                 assert word(mover + 0x1CC) == 0 and word(hit_object + 0x20) == 361
                                 assert word(hit_object + 0x50) == embedded
                                 assert word(mover + 0xE8) == word(mover + 0xEC) == word(collision + 0x20) == cell
@@ -2827,6 +2842,67 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     run(0x29A188, 0x2FFA70, sp=STACK, s6=0x3B0000, s5=0x3A0000, s2=0)
                     assert get("ra") == 0x2982D8 and word(ARRAY + 361*4) == 0
                     assert word(subject + 0x150) == word(0x38CED4) == 361
+                    # Phase 2's effects cleanup uses a manager with three pools. Supply one
+                    # free entry to each and an empty effects table; there are no live callbacks.
+                    effects = arena + 0x600000
+                    effects_heap = effects + 0x10000
+                    write(0x3732A8, effects)
+                    write(0x3BB178, effects)
+                    write(0x3732A4, effects_heap)
+                    for offset, pool in ((0x300, 0x80000), (0x95C, 0x81000), (0x974, 0x82000)):
+                        write(effects + offset, 1)
+                        write(effects + offset + 8, effects + pool)
+                    old_table = effects + 0x83000
+                    write(0x3ADD08, old_table)
+                    # The initializer accesses the original DMA channel registers as idle.
+                    cpu.mem_map(0x10000000, 0x10000)
+                    # EE MADD writes its low product-plus-accumulator into rd as well as LO.
+                    assert word(0x2FD304) == 0x714B1800
+                    cpu.mem_write(0x2FD304, struct.pack("<I", 0x714B0000))
+                    product = cpu.hook_add(UC_HOOK_CODE, lambda *_: put(v1=get("lo")),
+                                           begin=0x2FD308, end=0x2FD308)
+                    run(0x2FFA70, 0x29DE38, a0=effects)
+                    assert get("a0") == 0  # Empty table has no backing allocation.
+                    run(get("ra"), 0x29DF48)
+                    assert get("a0") == old_table
+                    run(get("ra"), 0x29DE98)
+                    assert get("a0") == 12
+                    run(get("ra"), 0x29DED8, v0=effects + 0x84000)
+                    assert get("a0") == 19 * 4
+                    run(get("ra"), 0x2A6890, v0=effects + 0x84100)
+                    cpu.hook_del(product)
+                    cpu.mem_write(0x2FD304, struct.pack("<I", 0x714B1800))
+                    cpu.mem_unmap(0x10000000, 0x10000)
+                    assert string(get("a0")) == b"newsfx/CUTfx.txt" and get("ra") == 0x1EDF6C
+                    # Reset the transfer rings before the two separately seeded parser fixtures.
+                    fx_context = cpu.context_save()
+                    write(0x3AD030, arena + 0x710000)
+                    write(0x3AD034, arena + 0x714000)
+                    call(0x2A0678)
+                    write(0x3ACC0C, 16)
+                    cpu.context_restore(fx_context)
+                    run(0x2A6890, 0x29DDB0)
+                    assert (get("a0"), get("a1")) == (64, 95627)
+                    fx_buffer = effects + 0xA0000
+                    run(get("ra"), 0x2A2328, v0=fx_buffer)
+                    fx_desc = sends[-1][0]
+                    fx_reply, fx_sector, fx_size, dest, fx_sum = struct.unpack(
+                        "<5I", cpu.mem_read(fx_desc + 0x60, 20))
+                    assert (fx_sector, fx_size, dest) == (1252787, 95627, fx_buffer)
+                    if pfs_iop:
+                        PfsWorker(iso, cpu, PACK // 2048).deliver(fx_desc, fx_reply)
+                    else:
+                        with iso.open("rb") as disc:
+                            disc.seek(PACK + fx_sector*2048)
+                            direct_size = fx_size & ~63
+                            cpu.mem_write(fx_buffer, disc.read(direct_size))
+                            cpu.mem_write(fx_reply, disc.read(fx_size - direct_size))
+                        write(fx_reply + 0x40, fx_size - direct_size)
+                        write(fx_reply + 0x44, 0)
+                    run(0x2A2328, 0x1EDF6C)
+                    assert get("v0") == fx_buffer and checksum_passes[-1] == (fx_sum, fx_sum)
+                    assert word(subject + 0x150) == word(0x38CED4) == 361 and not word(ARRAY + 361*4)
+                    print("Phase 2 cleared the empty effects pools and read CUTfx with camera cell 361 still cached")
                     # Resume at the filename branch with a supplied cutscene object. The prior
                     # view stops at effects cleanup; this control covers the separate archive read.
                     cutscene = 0xC90000
