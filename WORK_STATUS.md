@@ -98,6 +98,8 @@ The active light pass now queues its packet, reaches the attached player-model d
 
 The mode0 replay now follows the active scene effect through the original texture upload and rotation helpers. Its rotation matches an independent calculation, and the original code queues the effect preparation, effect draw, and first primary pass. Seven subsequent primary passes publish slots 14–20 in order 10, 1, 2, 5, 8, 11, 7. The trace reaches the original actor-band entry with the primary camera and model selector zero. Actor XYZ and the protected bank still match the preceding checkpoint. The blank texture, empty geometry adapters, and modeled device replies limit this to a queue and control-flow proof.
 
+The fixture now dispatches all 17 primary passes, including the two environment-map passes and their preparation jobs. The original actor-band call traverses its empty registry, both shadow postpasses return, and the original 15-channel shadow owner constructor resolves an uninitialized state in the fixture. The trace reaches the next effect helper at 0x21A080 with producer 36 and consumer 6. Actor XYZ and the protected bank match the earlier checkpoint. Pixel output and populated draw adapters still need separate verification.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
