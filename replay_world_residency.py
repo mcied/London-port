@@ -814,6 +814,31 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         run(0x27EF64, 0x27EF84)
                         run(0x27F6E4, 0x27F714, s3=cutscene)
                         assert word(0x38D364) == 1
+                        # Run the fixed-rate playback driver with two active or
+                        # held updates. Capture the time passed to the cutscene.
+                        write(cutscene + 0x8F0, 1)
+                        write(cutscene + 0x1264, 1)
+                        write(cutscene + 0x1268, 1)
+                        write(0x3A5F0C, 1)
+                        cpu.mem_write(0x3A5F10, struct.pack("<f", 60))
+                        for hold in (0, 1):
+                            write(0x3A5F40, hold)
+                            write(0x38D364, 0)
+                            cpu.mem_write(cutscene + 0x1260, struct.pack("<f", 128480))
+                            for step in (1, 2):
+                                prior_time = word(cutscene + 0x1260)
+                                run(0x27A138, 0x27EDC0, a0=cutscene, sp=STACK, ra=RETURN)
+                                now = struct.unpack("<f", cpu.mem_read(0x3A5EF8, 4))[0]
+                                expected_ms = 128480 if hold else (128496.6640625, 128513.328125)[step - 1]
+                                assert now == expected_ms
+                                run(0x27EF64, 0x27EF84)
+                                run(0x27F6E4, 0x27F714, s3=cutscene)
+                                assert word(0x38D364) == int(not hold and step == 2)
+                                # Resume after the update, with nonzero return.
+                                run(0x27A294, 0x27A394, v0=1)
+                                assert word(0x3A5EF8) == prior_time
+                                assert struct.unpack("<f", cpu.mem_read(cutscene + 0x1260, 4))[0] == now
+                                put(sp=STACK)
                     packs_tested += 1
                 assert packs_tested == 37
                 print("Verified transition flag timing on 37 disc cutscene headers")
