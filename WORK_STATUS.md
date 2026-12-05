@@ -447,3 +447,11 @@ The controlled vehicle footprint goes through the original containment test and 
 The original frame callback and campaign slot table choose the reservation path in the full-group fixture. A readiness value of 127 leaves the selector waiting. The original overlay update raises it to 128, after which the selector chooses the mission or cutscene callback appropriate to each tested campaign slot. Cutscene ID 11 requests no reserved slots and preserves the resident set. ID 8 requests one primary and four secondary slots. The first cutscene callback removes camera group 1 and all 23 of its cells. The next reserves slot zero and advances the cutscene phase. Campaign position, overlay state and the initial phase are controlled inputs.
 
 Qwen4 correctly predicted which of the three contact cases enters the impact reaction. It also predicted a set speed flag in the outside case, but that case never reaches the original flag writer.
+
+### Overlay readiness, lateral steering and the actor-list contact path
+
+The overlay readiness control now runs the original initializer and animation update. At a supplied 1/60 second step, fourteen updates increment alpha to 126 and the campaign callback still waits. Update fifteen clamps alpha to 128 and clears the animation flag. The original callback then selects the tested campaign entries.
+
+With an empty waypoint queue and stale mirror +0xe8=362, disabled lateral probes leave the mirror unread. With the steering flag enabled, both original probes read 362 from +0xe8 and use it as the source. Both fail, and the tested update leaves its primary tracker and the empty queue intact. The secondary mirror remains 361.
+
+The controlled vehicle contact now enters through the original actor-list caller and uses a single enabled vehicle. The original list-building controls exclude actor kind -1, include kind -2, and include kind -3 at the tested stage 3 after excluding it at stage 2. The replay follows the kind -2 actor's native contact, movement-state change and tracker reseed.
