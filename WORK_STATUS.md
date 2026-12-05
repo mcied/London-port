@@ -505,3 +505,27 @@ The actual teardown caller at 0x299eac clears the hold and immediately invokes t
 The original pad decoder maps raw active-low bytes FF DF to the internal mask 0x20. The standard pad button field identifies that physical button as Circle. Release, D-pad Right and Triangle are independent controls. [PS2SDK pad definitions](https://github.com/ps2dev/ps2sdk/blob/master/ee/rpc/pad/include/libpad.h)
 
 The tested actor class queries mask 0x20 in its held-button field at controller +8. Its original vehicle-method dispatch reaches the actor-state setter, which accepts state 0x0f in the controlled fixture. This observes the request before the later animation-driven detach. An input-inhibit control does not dispatch it. The default-class animation and detach controls are separate because the two classes use different virtual wrappers.
+
+### Default camera recovery versus mission source selection
+
+The full original default-camera tick first copies its own base tracker and checks its resident cell. With retired base 361 it leaves the camera invalid and publishes -1. With resident base 398 it publishes 398. The independent actor primary and mirror remain stale at 361 in both runs. The default mode callback itself returns immediately.
+
+The separate mission initializer ordinarily obtains the active actor's primary tracker. In the controlled stale case, it copies 361 to both camera sources even though the actor mirror is 398 and movement lookup fails. With both saved-camera flags supplied, it instead uses the original saved-camera record for 398. The replay observes the two branches before either continues into camera-mode selection. Normal activation of the second saved-camera flag remains unverified.
+
+Qwen4 predicted the three observed IDs in the retired-default, resident-default and ordinary mission-source cases as -1, 398 and 361.
+
+### Mission startup lookup and same-class detach
+
+The start cell copied from the US startup record remains absent while the group is requested, after checksum completion and at parser startup. Mission 10 cell 3326 is the second publication in group 100 and first becomes resident on parser update one. Mission 11 cell 3940 is the fifth publication in group 171 and first becomes resident on update three. Both first lookups succeed while the group remains in state 6. The original campaign continuation still waits in streaming mode 1. With the same resident startup ID and a controlled mode 2, the continuation clears its wait flag and enters the next routine. Qwen4 predicted the publication updates from the batch size. The mode check is a separate observed requirement.
+
+The input replay also retains the state-0x0f request on the same controller-driven actor class into a later supplied clip sample. The native class wrapper at 0x18a690 calls the detach routine. The tested auxiliary state value 2 suppresses dispatch. With it clear, embedded vehicle cell 361 reseeds the primary to 361 and retired cell 362 instead yields zero. The actor's outer vehicle ID remains 362 in both cases. Time is controlled between the input-state request and the clip sample.
+
+In a separate unforced scheduler probe, mission 10 requested group 99 next and mission 11 requested group 180. The first group could reach state 9 while the next transfer remained unanswered. Repeating the campaign lookup with the already live start cell still waited. The writer at 0x271618 uses the pending-work fields from both selectors to change streaming mode. The start-cell lookup at 0x29610c is a separate guard.
+
+### On-foot mode re-entry and the saved camera ID
+
+After either tested mission camera-source path, the original on-foot mode selection enters 0x143650. Its first tracker update copies the active actor's retired primary 361 into both source trackers. This also overwrites the restored source 398 in the controlled saved-camera case. The saved bank still contains 398 at this boundary and the restore latch has not yet been cleared.
+
+The US executable initializes both camera-source flag words to zero. Ghidra resolves one read of 0x3aae24 and no direct writes. In a separate native probe, the neighboring bitset's initialization and update write at 0x3aae28 and later offsets while preserving the adjacent selector word at 0x3aae24. No natural writer of the second saved-camera flag was verified. Runtime-computed addresses remain a possibility.
+
+The scheduler's final store to streaming mode 2 was replayed independently at 0x271600. It runs when all three observed fields at 0x3a4334, 0x3a4338 and 0x3a4358 are zero. Positive primary work, a negative secondary status and a nonzero selector marker each prevent the store in separate controlled trials. This covers the final branch. A complete unforced transition also requires the earlier selector and asset processing to reach it.
