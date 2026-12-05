@@ -463,3 +463,23 @@ The context actor has a separate original vehicle-contact producer. It rejects t
 Starting the same actor update earlier changes the outcome. With initial +0xe8=361 and primary 362, the on-foot path at 0x1684a8 writes 362 into +0xe8. Its failed temporary move leaves +0xec at 362 as well. The later impact reaction runs the original reset yet leaves all three IDs at 362. This distinguishes a reset being reached from successful recovery. Qwen4 predicted that the absent secondary ID would resolve and suppress the fallback. The replay observes the fallback's effect in all three cases.
 
 In the cutscene dispatch control, the actor and camera start with live ID 361. Campaign ID 11 preserves its lookup. ID 8 retires that cell, but both the actor primary tracker and the published camera ID still hold 361 after slot reservation. The next frame reaches phase-2 cleanup with the camera ID still cached. Qwen4 correctly identified that the publisher reads the valid tracker flag and stored ID without consulting residency.
+
+### Attached actor mirror refresh
+
+A separate case produces the same fast vehicle contact, then supplies the actor with an attachment in resident cell 361. The original attached path reads the attachment ID and updates both actor mirrors to 361. It reaches the continuation at 0x1690f0 without entering the impact or reseed path. The primary remains at retired 362. This control separates an actor whose mirrors follow its attachment from an actor whose primary tracker was actually recovered.
+
+### Detach and the temporary resident mirror
+
+The original detach call at 0x17a738 uses the vehicle's embedded tracker at vehicle +0x30. The fixture holds the outer vehicle ID at 361 throughout. With a resident embedded ID of 361, detach seeds the actor's primary and both mirrors to 361. With embedded ID 362 retired, or embedded ID 0 absent, it seeds all three to 0. The attachment pointer clears in every case. This is a distinct primary write path from the vehicle-impact reset. Qwen4 predicted the three observed outcomes and identified the embedded ID as the field to vary.
+
+A separate original waypoint continuation can consume a queued 361 and set only the actor's +0xe8 while preserving all 48 bytes of its primary tracker at retired 362. The diagnostic supplies the segment-index result at the consumer boundary. The earlier on-foot update then copies 362 back into the primary mirror. In the alternate fork, the original explicit reset instead uses the temporary resident mirror and writes 361 into the primary and both mirrors. The two forks identify the effect of ordering. They do not establish an actual frame order that places reset between those writes.
+
+A continuous diagnostic from the original follower callback entry at 0x1b1438 confirmed the waypoint mirror write before return to 0x1b18c4. The same call then reaches the common update at 0x176ff0, the original virtual call to 0x17d558, and character update entry at 0x167e78. The primary is still 362 and the mirror 361 on entry. This run stops in an unsupported vector instruction during the character animation read. The later on-foot overwrite is verified by the separate bounded replay above.
+
+After the detach cases that produce cell ID zero, a controlled call through the ordinary reset guard keeps all three IDs at zero. The guard tests literal -1 even when zero came directly from the original detach.
+
+### Native detach timing and cutscene archive transfer
+
+The original animation query supplies progress to the detach state switch. The fixture provides an active four-frame channel. At frame three, a matching previous progress of 0.75 and a live attachment allow state 0x0f to call the detach method. Previous progress 0.9, progress exactly 0.5, a missing attachment or state 0x10 bypass it in their respective controls. The native path then produces the existing outcomes for resident, retired and absent embedded vehicle cells. Qwen4 predicted all five dispatch decisions from the tested conditions.
+
+The campaign test separately resumes at the original phase-2 filename branch with controlled cutscene storage. Campaign entry 8 resolves the mark7 archive, issues its original read and completes with the expected checksum and first record header. Both direct and IOP delivery use the same lookup and EE completion path. The actor and camera still hold their stale IDs at the reservation boundary. The camera still holds 361 at the mark7 transfer boundary. This test stops before archive playback.
