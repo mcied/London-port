@@ -77,16 +77,25 @@ class PfsWorker:
         self.cpu.emu_start(addr, 0x1FF000, count=50000)
         assert self.cpu.reg_read(reg.UC_MIPS_REG_PC) == 0x1FF000
 
+    def enqueue(self, descriptor):
+        message = bytes(self.ee.mem_read(descriptor, 0x70))
+        self.cpu.mem_write(0x17200, message)
+        self.call(0x2904, 0, 0x17200, len(message))
+
     def deliver(self, descriptor, reply):
+        self.calls.clear()
+        self.dmas.clear()
+        self.enqueue(descriptor)
+        assert not self.calls and not self.dmas
+        self.complete(descriptor, reply)
+
+    def complete(self, descriptor, reply):
         message = bytes(self.ee.mem_read(descriptor, 0x70))
         dest_reply, sector, size, dest = struct.unpack_from("<4I", message, 0x60)
         assert dest_reply == reply, (hex(dest_reply), hex(reply))
         self.calls.clear()
         self.dmas.clear()
         self.reads.clear()
-        self.cpu.mem_write(0x17200, message)
-        self.call(0x2904, 0, 0x17200, len(message))
-        assert not self.calls and not self.dmas
         for _ in range((size + 32767) // 32768 + 1):
             self.call(0x14E8)
         assert self.calls == [(0, 1)]
