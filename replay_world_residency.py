@@ -101,7 +101,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
         ins = struct.unpack_from("<I", text, pos)[0]
         opcode = ins >> 26
         pc = 0x100000 + pos
-        if scene and (0x1016CC <= pc <= 0x1016EC or
+        if scene and (0x1016CC <= pc <= 0x1016EC or 0x120B28 <= pc <= 0x120B68 or
                       0x30D688 <= pc <= 0x30D6C8 or 0x30D770 <= pc <= 0x30D794 or
                       0x206394 <= pc <= 0x2063F0 or 0x1CB4B8 <= pc <= 0x1CB584) and opcode in (0x12, 0x36, 0x3E):
             portal_ops[pc] = ins
@@ -128,6 +128,9 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
     for pc, original in (
         (0x13973C, 0x46000824),  # camera motion sample
         (0x1B265C, 0x460000A4),  # waypoint source cell
+        (0x266FE8, 0x46000824),  # vehicle impact sound and math helpers
+        (0x30A608, 0x46006024),
+        (0x30B0B4, 0x46006024),
         (0x26E200, 0x46000064),  # bearing in 4096 units per turn
         (0x26F328, 0x46000064),  # camera heading
         (0x26F6CC, 0x46000064),  # distance to a streaming candidate
@@ -143,11 +146,22 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
         offset = pc - 0x100000
         assert struct.unpack_from("<I", text, offset)[0] == original
         struct.pack_into("<I", text, offset, (original & ~0x3F) | 0x0D)
-    # EE SQRT.S reads Ft. At the normalization RSQRT.S site Fs is
+    # EE SQRT.S reads Ft. At the replayed normalization RSQRT.S sites Fs is
     # the constant 1 and Ft is the nonzero squared length. For these
     # finite, nonnegative operands generic unary operations use Fs.
     for pc, original, unary in ((0x137874, 0x46040016, 0x46002016),
-                                (0x1378A8, 0x460D0344, 0x46006B44)):
+                                (0x1378A8, 0x460D0344, 0x46006B44),
+                                (0x1693D8, 0x4603A816, 0x46001816),
+                                (0x1696E0, 0x46030016, 0x46001816),
+                                (0x16978C, 0x46030016, 0x46001816),
+                                (0x169808, 0x46030016, 0x46001816),
+                                (0x1698D4, 0x4603B016, 0x46001816),
+                                (0x1699C4, 0x4603B016, 0x46001816),
+                                (0x2580EC, 0x46140504, 0x4600A504),
+                                (0x263354, 0x46030584, 0x46001D84),
+                                (0x2633BC, 0x46030016, 0x46001816),
+                                (0x263414, 0x46030016, 0x46001816),
+                                (0x2634B0, 0x46060016, 0x46003016)):
         offset = pc - 0x100000
         assert struct.unpack_from("<I", text, offset)[0] == original
         struct.pack_into("<I", text, offset, unary)
@@ -236,6 +250,9 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                 if rt:
                     uc.reg_write(reg.UC_MIPS_REG_0 + rt, low)
                     high_lanes[rt] = high
+            elif ins == 0x48A20800:  # QMTC2 v0, vf1 at 0x120b58.
+                low = uc.reg_read(reg.UC_MIPS_REG_2)
+                portal_vu.vf[1][:] = struct.unpack("<4f", struct.pack("<QQ", low, high_lanes[2]))
             else:
                 portal_vu.execute(uc, ins)
             return
@@ -304,9 +321,10 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             checksum_passes.append((get("a3") & 0xFFFFFFFF, get("v1") & 0xFFFFFFFF))
         elif pc == 0x26DEE0:  # EE ei; interrupt state is outside this replay
             put(pc=pc + 4)
-        elif pc == 0x311A98 and get("a0") in (0x3A8A40, 0x3A8A80):
-            assert get("a1") == 0 and get("a2") == 16
-            uc.mem_write(get("a0"), bytes(16))
+        elif pc == 0x311A98 and (get("a0") in (0x3A8A40, 0x3A8A80) or get("ra") == 0x298228):
+            length = 32 if get("ra") == 0x298228 else 16
+            assert get("a1") == 0 and get("a2") == length
+            uc.mem_write(get("a0"), bytes(length))
             put(v0=get("a0"), pc=get("ra"))
         elif pc == 0x29DDB0 and get("ra") == 0x2A6B04:
             assert get("a0") == 64 and 0 < get("a1") < 0x20000
@@ -451,6 +469,14 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
         assert fpr(reg.UC_MIPS_REG_F20) == 480
         run(0x1F19A0, 0x1F19D4, sp=lens_stack, a0=lens)
         assert (fpr(reg.UC_MIPS_REG_F2), fpr(reg.UC_MIPS_REG_F0)) == (4, 100000)
+        # Change the near clip field while holding the angle inputs fixed.
+        # The original depth routine reads it independently of the tangent.
+        cpu.mem_write(lens + 0xD4, struct.pack("<f", 8.0))
+        cpu.reg_write(reg.UC_MIPS_REG_F12, struct.unpack("<I", struct.pack("<f", initial_fov))[0])
+        run(0x1F1890, 0x308138, sp=lens_stack, a0=lens)
+        assert math.isclose(fpr(reg.UC_MIPS_REG_F12), math.radians(initial_fov)/2, abs_tol=1e-6)
+        run(0x1F19A0, 0x1F19D4, sp=lens_stack, a0=lens)
+        assert (fpr(reg.UC_MIPS_REG_F2), fpr(reg.UC_MIPS_REG_F0)) == (8, 100000)
         cpu.context_restore(initial_cpu)
         high_lanes[:] = initial_lanes
         cpu.mem_write(0xC94000, b"\xa5" * 0x1D0)
@@ -1993,6 +2019,29 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     added = publications[lengths2[0]:]
                     assert len(added) == 17 and added[:4] == [364, 572, 363, 362]
                     assert all(word(ARRAY + cell*4) for cell in expected + added)
+                    # Queue opposite directions through the native follow-actor producer
+                    # while both cells exist. Each follower starts from its own primary.
+                    followed, followed_tracker = 0xCCF000, 0xCCFC00
+                    write(context + 0x10, followed)
+                    write(followed + 0x288, followed_tracker)
+                    followers = ((0xCCD000, 0xCCE000, 362, 361, source_pos),
+                                 (0xCD0000, 0xCD1000, 361, 362, target_pos))
+                    for follower, follower_tracker, source, dest, pos in followers:
+                        ground = (pos[0], pos[1]-75, pos[2])
+                        write(followed + 0xE8, dest)
+                        cpu.mem_write(followed + 0x330, struct.pack("<4f", *ground, 1))
+                        write(follower + 0x288, follower_tracker)
+                        write(follower_tracker + 0x24, 0x3C8DE8)
+                        call(0x1C1FB8, a0=follower_tracker, a1=points + (16 if source == 362 else 0), a2=source)
+                        write(follower + 0xE8, source)
+                        write(follower + 0xEC, source)
+                        write(follower + 0x530, -1)
+                        write(follower + 0x74, 1)
+                        cpu.mem_write(follower + 0x330, struct.pack("<4f", ground[0]+60, *ground[1:], 1))
+                        run(0x1B19D8, 0x1B1A54, a0=follower, sp=STACK, ra=RETURN)
+                        run(0x1B1F30, 0x1B2154, t1=0x3B0000)
+                        assert word(follower + 0x860) == 1
+                        assert bytes(cpu.mem_read(follower + 0x540, 16)) == struct.pack("<4f", *ground, dest)
                     def seed_camera_from_actor(position):
                         mode = 0xCEEC00
                         write(context + 0x10, mover)
@@ -2057,6 +2106,24 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         call(0x213988, a0=subject)
 
                     assert word(ARRAY + 362*4) == 0 and word(ARRAY + 361*4)
+                    # On arrival both directions consume their original waypoint. The
+                    # traversal fails only for the follower whose destination has retired.
+                    for follower, follower_tracker, source, dest, pos in followers:
+                        assert word(follower_tracker + 0x20) == word(follower + 0xE8) == source
+                        write(follower + 0x54, 1)
+                        write(follower + 0x864, 1)
+                        cpu.mem_write(follower + 0x330, struct.pack("<4f", pos[0], pos[1]-75, pos[2], 1))
+                        run(0x1B19D8, 0x1B1A54, a0=follower, sp=STACK, ra=RETURN)
+                        run(0x1B25C4, 0x1B2698)
+                        assert get("v0") == int(dest == 361)
+                        run(0x1B2698, 0x1B26EC)
+                        assert word(follower_tracker + 0x20) == word(follower + 0xE8) == dest
+                        assert word(follower + 0xEC) == source
+                        assert word(follower + 0x860) == word(follower + 0x864) == 0
+                    # The second follower's primary is now stale. A collision-checked
+                    # enqueue to the first follower's resident position still fails.
+                    call(0x1B2AD8, a0=follower, a1=followers[0][0] + 0x330, a2=361, sp=STACK)
+                    assert get("v0") == 0 and word(follower + 0x860) == 0
                     publish_camera()
                     assert word(0x38CED4) == word(subject + 0x150) == 362
                     tracker_before = bytes(cpu.mem_read(collision, 0x30))
@@ -2075,7 +2142,108 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     write(mover + 0xEC, 362)
                     x, y, z = source_pos
                     cpu.mem_write(animation + 0x6D0, struct.pack("<4f", x, y-75, z, 1))
-                    call(0x1702D8, a0=mover, a1=0, sp=STACK)
+                    # Constructor 0x18adc0 appends two components, +894, then the primary.
+                    # Use a separate actor so the subsequent character reset sees its original state.
+                    list_actor = 0xCE9000
+                    nodes = [0xCEA000 + i*0x80 for i in range(4)]
+                    members = [0xCEA400 + i*0x100 for i in range(4)]
+                    for i, (node, member) in enumerate(zip(nodes, members)):
+                        cpu.mem_write(member, bytes(0xE0))
+                        write(member, 1)
+                        write(member + 0x20, 362)
+                        write(member + 0x24, (0x3C8CE8, 0x3C8CE8, 0x3C8D28, 0x3C8D68)[i])
+                        write(member + 0x40, (0, 0, 0x400, 0x40200)[i])
+                        write(member + 0x50, 1)
+                        cpu.mem_write(member + 0x10, struct.pack("<4f", *target_pos, 1))
+                        cpu.mem_write(member + 0x30, struct.pack("<4f", *source_pos, 1))
+                        write(node, member)
+                        write(node + 0x34, 0x3C8DE8)
+                        write(node + 0x40, nodes[i+1] if i < 3 else 0)
+                    write(list_actor + 0x288, members[-1])
+                    write(list_actor + 0x894, members[2])
+                    for offset, value in zip((0x8A4, 0x8A8, 0x8AC, 0x8B0), (members[-1], nodes[0], nodes[-1], 4)):
+                        write(list_actor + offset, value)
+                    run(0x198774, 0x19877C, s1=list_actor + 0x8A4, s3=list_actor, sp=STACK)
+                    assert [word(member + 0x20) for member in members] == [0xFFFFFFFF]*3 + [362]
+
+                    # The state-transition caller reaches reseed on both
+                    # sides of the actor-kind test, even with a positive ID.
+                    before_reset = bytes(cpu.mem_read(0x100000, 0xD00000))
+                    reset_regs, reset_lanes = cpu.context_save(), high_lanes.copy()
+                    for actor_kind in (1, -1):
+                        write(mover + 0x10, actor_kind)
+                        run(0x16A244, 0x1702D8, s4=mover, sp=STACK)
+                        assert (get("a0"), get("a1"), get("ra")) == (mover, 0, 0x16A280)
+                        assert word(collision + 0x20) == 362
+                        if actor_kind == 1:
+                            assert word(collision + 0x40) == 0x4026B
+                        run(0x1702D8, 0x16A280)
+                        assert word(collision + 0x20) == word(mover + 0xE8) == word(mover + 0xEC) == 361
+                        cpu.mem_write(0x100000, before_reset)
+                        cpu.context_restore(reset_regs)
+                        high_lanes[:] = reset_lanes
+                    del before_reset
+
+                    # Dispatch the vehicle impact reaction using a controlled contact.
+                    # Preserve the retirement fixture for the independent update guard.
+                    before_impact = bytes(cpu.mem_read(0x100000, 0xD00000))
+                    before_regs, before_lanes = cpu.context_save(), high_lanes.copy()
+                    hit_object, hit_transform, hit_state = 0xDA0000, 0xDA1000, 0xDA2000
+                    write(mover + 0x10, -1)
+                    write(mover + 0x50, 0)
+                    write(mover + 0x6C, 0)
+                    write(mover + 0x74, 1)
+                    write(mover + 0x1CC, 0)
+                    write(collision + 0x20, 362)
+                    write(hit_object + 0xF0, hit_transform)
+                    write(hit_object + 0xF4, hit_state)
+                    write(hit_state + 0xC24, 0xDA4000)
+                    write(0x39BDC0 + 0xAC, -1)  # Empty sound catalogue.
+                    write(collision + 0x58, 0)
+                    run(0x168924, 0x16892C, fp=mover, sp=STACK)
+                    assert word(mover + 0x50) == 0 and word(collision + 0x20) == 362
+                    # Test the actor against the four XZ footprint edges, then pass the
+                    # queued vehicle through the collision tracker's original sweep.
+                    cpu.mem_write(hit_state + 0x930, struct.pack("<16f",
+                        -10, 0, -10, 1, 10, 0, -10, 1, 10, 0, 10, 1, -10, 0, 10, 1))
+                    contact_query = 0xDA5000
+                    write(contact_query + 0x20, 362)
+                    for x, speed, inside, fast in ((11, 5, False, False),
+                                                  (10, 4.999, True, False), (0, 5, True, True)):
+                        write(collision + 0xC8, 0)
+                        cpu.mem_write(mover + 0x330, struct.pack("<4f", x, 0, 0, 1))
+                        run(0x2D3C30, 0x2D3D04 if inside else 0x2D3E74,
+                            fp=STACK-0x200, s5=mover, s7=hit_object, sp=STACK)
+                        assert word(collision + 0xC8) == (hit_object if inside else 0)
+                        cpu.mem_write(hit_object + 0x70, struct.pack("<4f", speed, 0, 0, 0))
+                        call(0x1C26E8, a0=collision, a1=collision, a2=contact_query)
+                        assert word(collision + 0x58) == (0x200 if inside else 0)
+                        assert word(collision + 0xA8) == int(fast) and word(collision + 0xC8) == 0
+                        if inside:
+                            assert word(collision + 0x50) == 1 and word(collision + 0xA4) == hit_object
+                        if not fast:
+                            run(0x168924, 0x16892C, fp=mover, sp=STACK)
+                            assert word(mover + 0x50) == 0 and word(collision + 0x20) == 362
+
+                    run(0x168924, 0x1692E4, fp=mover, sp=STACK)
+                    assert word(mover + 0x50) == 0x12 and word(collision + 0x20) == 362
+                    run(0x1692E4, 0x16A278)
+                    assert word(collision + 0x20) == 362
+                    run(0x16A278, 0x16A280)
+                    assert word(collision + 0x20) == word(mover + 0xE8) == word(mover + 0xEC) == 361
+                    cpu.mem_write(0x100000, before_impact)
+                    cpu.context_restore(before_regs)
+                    high_lanes[:] = before_lanes
+                    # Re-run the original update guard on the same retired cell.
+                    # The prologue sets fp=-1 at 0x17afb0.
+                    run(0x17AFB0, 0x17AFB4)
+                    write(mover + 0x74, 0)
+                    write(mover + 0x130, 1)
+                    for tracker_id in (0, 362, -1):
+                        write(collision + 0x20, tracker_id)
+                        run(0x17B170, 0x17B1A4, s2=mover, sp=STACK)
+                        assert word(collision + 0x20) == (361 if tracker_id == -1 else tracker_id)
+                        assert word(mover + 0xE8) == (361 if tracker_id == -1 else 362)
                     assert word(mover + 0xE8) == word(mover + 0xEC) == word(collision + 0x20) == 361
                     assert xyz(collision + 0x10) == source_pos
                     seed_camera_from_actor(source_pos)
@@ -2275,6 +2443,13 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     print("Fixed camera filled all eight slots with 134 resident cells; ninth pass issued no request")
                     # The cutoff first considers a missing group in the camera's
                     # category. After retirement the request scans list order.
+                    # A separate actor is in an omitted group; the selector samples camera cell 360.
+                    actor_cell = published_by_group[3][0]
+                    assert reverse_args["a0"] == 1 and reverse_args["a1"] == 360
+                    assert word(actor + 0x288) == tracker and word(ARRAY + actor_cell*4)
+                    write(actor + 0xE8, actor_cell)
+                    write(tracker + 0x20, actor_cell)
+                    write(SLOT + 8, 0x80000000)
                     fixed_entries = dict(live_entries)
                     victim = SLOT + 5*0x1C
                     for minimum in (-271, -281, -291):
@@ -2305,6 +2480,10 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     assert request["user"] == victim and word(victim + 4) == 4
                     assert word(sends[-1][0] + 0x6C) == arena + 5*0x80000
                     print("Changed camera tested group 8 three times, then retired group 3 and requested group 95")
+                    assert word(SLOT + 8) == 0x7FFFFFFF and word(ARRAY + 360*4)
+                    assert word(actor + 0xE8) == word(tracker + 0x20) == actor_cell
+                    assert word(ARRAY + actor_cell*4) == 0
+                    print(f"Camera group 1 retained cell 360 while actor cell {actor_cell} lost its lookup")
                     remove_retired_entries(3)
                     publish_requested_group(5, 95)
                     assert published_by_group[95] == [3255, 3226, 3224] and len(live_entries) == 110
@@ -2405,6 +2584,60 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         assert get("s3") & 0xFFFFFFFF == intermediate & 0xFFFFFFFF
                         run(0x26F728, 0x26F78C)
                         assert get("s3") & 0xFFFFFFFF == final & 0xFFFFFFFF
+                    # Start at the frame loop's indirect callback and return to its caller.
+                    def dispatch_frame():
+                        run(0x29A188, 0x29A1A0, sp=STACK, s6=0x3B0000, s5=0x3A0000, s2=0)
+
+                    # Seed the active camera tracker through its original setter and publisher.
+                    cpu.mem_write(points, struct.pack("<4f", *source_pos, 1))
+                    call(0x1C1FB8, a0=subject + 0x130, a1=points, a2=361)
+                    call(0x213988, a0=subject)
+                    assert word(0x38CED4) == 361 and word(ARRAY + 361*4)
+                    overlay = 0xC83500
+                    write(0x392520, overlay)
+                    write(0x392704, 0)
+                    write(0x3AAE4C, 0)
+                    write(0x3AB25C, 0x296F30)
+                    write(overlay + 0xC, 127)
+                    dispatch_frame()
+                    assert word(0x3AB25C) == 0x296F30
+                    write(overlay + 0x34, 1)
+                    cpu.mem_write(overlay + 0x30, bytes([32]))
+                    cpu.mem_write(0x3741F8, struct.pack("<2f", 60, 1/60))
+                    call(0x243F80, a0=overlay)
+                    assert word(overlay + 0xC) == 128 and word(overlay + 0x34) == 0
+                    # Real campaign slots select distinct callbacks and cutscene reservation counts.
+                    write(0x3A4330, 0)
+                    for row, slot, callback, table_id, counts in (
+                        (9, 1, 0x2970D8, None, None), (28, 0, 0x2979F0, None, None),
+                        (13, 0, 0x298018, 11, (0, 0)), (9, 2, 0x298018, 8, (1, 4)),
+                    ):
+                        write(0x3A9A0C, row)
+                        write(0x3A9A10, slot)
+                        write(0x3AB25C, 0x296F30)
+                        dispatch_frame()
+                        assert word(0x3AB25C) == callback
+                        if counts is None:
+                            continue
+                        assert word(0x3A9A18) == table_id
+                        write(0x3AAFF0, 1)
+                        dispatch_frame()
+                        assert (word(0x3A6C48), word(0x3A6C4C)) == counts
+                        if counts[0]:
+                            assert word(0x3AAFF0) == 1 and word(SLOT + 4) == 0
+                            assert all(word(ARRAY + cell*4) == 0 for cell in published_by_group[1])
+                            assert word(ARRAY + actor_cell*4) == live_entries[actor_cell]
+                            dispatch_frame()
+                            assert word(SLOT) == 0xFFFF and word(SLOT + 4) == 10
+                        else:
+                            assert all(word(ARRAY + cell*4) == obj for cell, obj in live_entries.items())
+                        assert word(0x3AAFF0) == 2
+                        assert word(subject + 0x150) == word(0x38CED4) == 361
+                    # The next frame enters phase 2 with camera ID 361 still cached.
+                    run(0x29A188, 0x2FFA70, sp=STACK, s6=0x3B0000, s5=0x3A0000, s2=0)
+                    assert get("ra") == 0x2982D8 and word(ARRAY + 361*4) == 0
+                    assert word(subject + 0x150) == word(0x38CED4) == 361
+                    print("Campaign cutscene ID 11 kept all slots; ID 8 retired camera group 1 and reserved slot 0")
                     cpu.mem_unmap(arena, 0x800000)
                     pool_limit = BUFFER
                     for seq, original_len in zip(observed2, lengths2):

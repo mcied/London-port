@@ -413,3 +413,37 @@ The replay explicitly calls the actor reset at 0x1702d8 with a controlled refere
 The original startup caller supplies a 640 by 448 viewport, aspect ratio 4/3 and vertical field of view 56.36 degrees. The lens path reaches the original tangent call with half that angle in radians. A separate original depth routine reads the near and far distances as 4 and 100000.
 
 For both tested mission transitions, the replay decodes the MTN9 field-of-view samples from the local disc and observes the value passed to the projection call. It verifies the blend of the scripted field of view and the active camera field of view at each active transition tick. The projection call used by the transition still ends at the diagnostic boundary.
+
+### Reset sentinel and clipping-field controls
+
+In the same actor state, the original update at 0x17b170 bypasses reset for zero and retired positive ID 362. ID -1 takes the real reset path and restores 361. Re-entering camera mode then publishes 361. This checks the caller's exact sentinel and leaves the producer of that sentinel after a stale positive ID as a separate question.
+
+A controlled near-plane change from 4 to 8 reaches the original depth reader, while the tangent input stays at half the original field-of-view angle. Qwen4 predicted a narrower FOV and treated viewport fields as clipping distances. The original read addresses and register observations distinguish the clipping and angle paths.
+
+### A state-transition caller can reset a stale positive primary ID
+
+The linked-tracker update at 0x198774 was replayed with four trackers in the order established by the original constructor: two components, the actor's +0x894 tracker and the +0x288 primary as list owner and final member. With stale cells and a controlled collision result, all three auxiliary IDs become -1 while the primary stays 362.
+
+A separate branch inside the original state routine at 0x169218 can recover the primary directly. Starting before the actor-kind call at 0x16a244, both tested kinds reach 0x1702d8 from the call at 0x16a278 with the primary still set to retired cell 362. The kind test controls a write to the collision flags at +0x40. The original reseed then writes 361 into the existing primary tracker and both actor mirrors. Qwen4 correctly identified that both kinds reach the call, but labeled the collision flags as an actor mirror. The replay checks the primary ID at tracker +0x20 separately. Upstream gameplay conditions that select this state transition immediately after an unload remain under investigation.
+
+### How retirement leaves a stale primary, and how a queued waypoint repairs it
+
+In the eight-group fixture, the ordinary selector uses the camera's cell 360 to protect group 1. It still retires group 3 containing cell 398, an independently seeded actor's primary ID. The original lookup loses 398 while both the actor's primary and its +0xe8 field retain that ID. With the groups loaded again, the original explicit reservation helper at 0x282408 processes a controlled prefix of one primary and zero secondary slots. Its first call retires group 1, including the camera's cell 360. Its second call reserves the freed slot with ID 0xffff and state 10.
+
+The follower's original update queues a resident waypoint for cell 361 before the original game retires group 2. The waypoint survives that retirement. A controlled approach then reaches the original consumption path at 0x1b25c4. It updates the follower's primary tracker and +0xe8 to 361, leaves +0xec at 362, and removes the queue entry. The collision-checked enqueue helper separately rejects the same target when the source is already retired cell 362. The two cases use the original queue entry and lookup behavior.
+
+Qwen4's first structured waypoint review repeated the question. A shorter register-store prompt correctly predicted the three final IDs as 361, 361 and 362. The replay checks all three fields against the original instructions.
+
+### Destination retirement and vehicle-impact dispatch
+
+Two followers queue targets in opposite directions before group 2 retires. Upon arrival, the follower targeting resident cell 361 recovers its primary. The follower starting from resident cell 361 still consumes its queued waypoint for retired cell 362. The move call returns zero, yet the original continuation keeps the newly seeded 362 in the primary and +0xe8, keeps 361 in +0xec, and removes the waypoint. This path can create a stale primary as well as recover one. Qwen4 traced the asymmetric stores, and the replay additionally checks the actual move return and both queue counters.
+
+In a separate controlled contact fixture, the original actor dispatcher at 0x168924 skips the vehicle-impact state when contact type is zero. With contact type 0x200 it enters state 18 at 0x169218 while the primary still holds 362. The original reaction reaches the reseed call at 0x16a278 and returns with 361 in the primary and both actor mirrors. The fixture supplies the contact object and an empty sound catalogue. The replay uses scoped EE instruction adaptations for the original finite operands encountered on this path.
+
+### Original contact producer and campaign reservation dispatch
+
+The controlled vehicle footprint goes through the original containment test and collision sweep before actor dispatch. The centerline point at X=11 is outside the footprint, so no vehicle contact is queued. X=10 reaches the edge and queues type 0x200, but speed 4.999 does not arm the impact reaction. At X=0 and speed 5 the original speed test arms the reaction. The sweep retains stale primary 362 while preparing the contact. Only the completed state-18 reaction reseeds the primary to 361.
+
+The original frame callback and campaign slot table choose the reservation path in the full-group fixture. A readiness value of 127 leaves the selector waiting. The original overlay update raises it to 128, after which the selector chooses the mission or cutscene callback appropriate to each tested campaign slot. Cutscene ID 11 requests no reserved slots and preserves the resident set. ID 8 requests one primary and four secondary slots. The first cutscene callback removes camera group 1 and all 23 of its cells. The next reserves slot zero and advances the cutscene phase. Campaign position, overlay state and the initial phase are controlled inputs.
+
+Qwen4 correctly predicted which of the three contact cases enters the impact reaction. It also predicted a set speed flag in the outside case, but that case never reaches the original flag writer.
