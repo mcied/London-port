@@ -132,6 +132,8 @@ The four third-frame collision controls now match an independent float32 reconst
 
 The third-frame replay now traces the scratchpad pose copy into the actor, both original pose reads and the selected matrix transform. An independent float32 calculation matches the world-space base for the collision correction in all four controls.
 
+The third frame now verifies that the original world-link caller puts the pose-derived desired XYZ in the temporary cell-360 link, invokes the virtual sweep method from its original class table, and passes the exact independently checked sweep delta. All four contact/control receipts and actor position writes still match.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
