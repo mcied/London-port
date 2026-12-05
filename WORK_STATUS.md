@@ -112,6 +112,8 @@ The original descriptor initializer now supplies the display payloads. The conti
 
 After clearing the frame wait, the original mode0 wrapper writes the frame clock and reaches the next loop head at 0x29A128. A one-tick advance at 60 Hz stores 1/60 seconds and increments the frame counter from 1 to 2. A 24-tick control retains raw 0.4 seconds and caps the update delta at 0.2 seconds. The store of the raw delta executes in the branch delay slot. This checkpoint stops at the next loop head.
 
+The next frame begins in the same guest memory and reaches 0x279748 after original maintenance and stream polling. The explicit pending stream reply matches the held fixture, and both graphics queue positions remain 44. Second-frame callback dispatch and presentation remain open.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
