@@ -474,6 +474,30 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             call(0x1DDD00, a0=0x370D60)
             write(0x3AED5C, 0xC90000)
             assert transform_copies == 96
+            # Compare current-cell inputs against the same fully resident group.
+            saved_ram = bytes(cpu.mem_read(0x100000, 0xD00000))
+            saved_cpu = cpu.context_save()
+            saved_request = dict(request)
+            saved_lanes = high_lanes.copy()
+            before = len(sends)
+            for current_cell, next_group in ((360, 183), (361, 2), (362, 2)):
+                cpu.mem_write(0x100000, saved_ram)
+                cpu.context_restore(saved_cpu)
+                high_lanes[:] = saved_lanes
+                del sends[before:]
+                request.clear()
+                write(0x3A4348, current_cell)
+                run(0x271564, 0x2715D0, v0=0x3A0000, s5=0x3A0000)
+                assert len(sends) == before + 1 and request["path"] == f"bigfiles\\{next_group}.big"
+                assert request["user"] == SLOT + 0x1C and word(SLOT + 4) == 9
+                assert word(ARRAY + 360 * 4) and word(ARRAY + 361 * 4)
+                print(f"Current cell {current_cell} selects group {next_group} with group 1 resident")
+            cpu.mem_write(0x100000, saved_ram)
+            cpu.context_restore(saved_cpu)
+            high_lanes[:] = saved_lanes
+            del sends[before:]
+            request.clear()
+            request.update(saved_request)
             first_obj = word(ARRAY + 4 * expected[0])
             handle = word(first_obj + 8)
             assert word(handle + 0x84) == handle + 0x80
@@ -490,7 +514,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                 current = word(current + 0x10)
             assert set(queued) == set(expected) and len(queued) == len(expected)
             write(handle + 0x84, handle + 0x80)
-            call(0x2703E8, a0=SLOT)
+            run(0x2711E0, 0x271230)
             assert get("v0") == 1 and word(SLOT + 4) == 0 and word(SLOT) == 0
             assert word(0x3A4360) == 0 and word(0x3A4364) == 0
             assert all(word(entry) == 0 for entry in first_images + second_images)
