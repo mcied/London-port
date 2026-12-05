@@ -401,3 +401,9 @@ The diagnostic replay executes the original orientation basis calculation with b
 Mission 11's group 171 publishes cell 4802. The retail constructor clears the portal-list head, and this object retains a null head through publication while exposing its instance and model resources. The same tracker input fails and preserves all 48 bytes before publication. After publication it succeeds and copies the endpoint while retaining cell 4802. The portal-search return distinguishes the cases: an absent source returns zero, and a resident source with an empty list returns its source object with no hit. Qwen4 predicted failure in both cases.
 
 Returning to the original camera sample replaces groups 8 and 95 with groups 6 and 3 on successive passes. The original 134-cell set returns. The 51 reloaded cells receive fresh fixture allocations, while the 83 retained cells hold their original object pointers. The next unchanged pass issues no request. The orientation diagnostic also checks that the original caller copies all 64 pose bytes to the render target before downstream render matrix derivation.
+
+### Explicit recovery from a stale camera cell ID
+
+After group 2 retirement, cell 362 has no resident object. The original movement call returns zero and preserves all 48 bytes of its old collision tracker. The camera update skips the absent source and its publisher still writes 362.
+
+The replay explicitly calls the actor reset at 0x1702d8 with a controlled reference actor whose primary cell 361 is resident and secondary cell 362 is absent. The original fallback at 0x170684 finds 361. Entering actor camera mode through 0x143650 then seeds both source trackers from the reset actor. The next published camera cell is 361. The tested reset is an explicit event in the fixture. Its normal gameplay trigger following retirement remains unverified.
