@@ -529,3 +529,9 @@ After either tested mission camera-source path, the original on-foot mode select
 The US executable initializes both camera-source flag words to zero. Ghidra resolves one read of 0x3aae24 and no direct writes. In a separate native probe, the neighboring bitset's initialization and update write at 0x3aae28 and later offsets while preserving the adjacent selector word at 0x3aae24. No natural writer of the second saved-camera flag was verified. Runtime-computed addresses remain a possibility.
 
 The scheduler's final store to streaming mode 2 was replayed independently at 0x271600. It runs when all three observed fields at 0x3a4334, 0x3a4338 and 0x3a4358 are zero. Positive primary work, a negative secondary status and a nonzero selector marker each prevent the store in separate controlled trials. This covers the final branch. A complete unforced transition also requires the earlier selector and asset processing to reach it.
+
+### Unforced mission phase-4 readiness
+
+Run the diagnostic with `--mission-ready 10` or `--mission-ready 11` in addition to the ISO and input directory. Add `--pfs-iop` to exercise the original IOP worker. The diagnostic runs to the first successful campaign gate and exits at the entry to 0x2aef40, before that routine has side effects.
+
+Starting at the first publication of the startup cell, the replay services the original scheduler's five additional BIG and eight TEG requests before their next ticks. It verifies the exact requested IDs, checksums and slot transitions. Neither replay sets mode 2 manually. Both reach it on scheduler tick 14 in this delivery schedule. Mission 10's startup BIG remains in parser state 6, while mission 11's has reached state 9. Both have a resident startup pointer when the original campaign guard succeeds.
