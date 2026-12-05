@@ -1471,7 +1471,69 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     assert len(sends) == count_before_reuse + 1
                     assert request["user"] == slot2 and request["path"] == "bigfiles\\183.big"
                     assert word(sends[-1][0] + 0x6C) == buf
-                    print("Full selector retired group 2 and requested group 183 in its slot and transfer buffer")
+                    desc183 = sends[-1][0]
+                    reply183, sector183, size183, _, sum183 = (word(desc183 + n) for n in (0x60, 0x64, 0x68, 0x6C, 0x70))
+                    assert (sector183, size183, sum183) == (106818, 521072, 0xCBFBA9A6)
+                    cells183 = [5302, 5299, 5298, 5300, 5222, 573, 5220, 340, 5216, 341, 5301, 5539, 348, 349]
+                    # Two actual portals from resident group 1 lead to cells
+                    # published in different updates of the replacement group.
+                    probes183 = []
+                    for source, dest in [(344, 5301), (7657, 349)]:
+                        edge = word(group1_entries[source] + 4)
+                        while edge and word(edge + 4) != dest:
+                            edge = word(edge + 0xC)
+                        assert edge
+                        vertices = [xyz(edge + 0x10 + j*16) for j in range(4)]
+                        mid = tuple(sum(axis)/4 for axis in zip(*vertices))
+                        call(0x206350, a0=edge, a1=source, a2=plane, a3=n_addr)
+                        normal183 = xyz(n_addr)
+                        positions = [tuple(c + side*n for c, n in zip(mid, normal183)) for side in (4, -4)]
+                        probes183.append((source, dest, positions))
+
+                    def assert_replacement_cells(published_count):
+                        assert all(word(ARRAY + cell*4) == obj for cell, obj in group1_entries.items())
+                        assert all(word(ARRAY + cell*4) == 0 for cell in added)
+                        for i, cell in enumerate(cells183):
+                            call(0x206688, a0=cell)
+                            obj = get("v0")
+                            assert obj == word(ARRAY + cell*4)
+                            assert (obj != 0) == (i < published_count)
+                            if obj:
+                                assert word(obj) == cell
+                        saved_points = bytes(cpu.mem_read(points, 32))
+                        for source, dest, positions in probes183:
+                            for j, pos in enumerate(positions):
+                                cpu.mem_write(points + j*16, struct.pack("<4f", *pos, 1))
+                            call(0x1C1FB8, a0=probe, a1=points, a2=source)
+                            call(0x1C20B8, a0=probe, a1=probe, a2=points + 16)
+                            opened = dest in cells183[:published_count]
+                            assert get("v0") == int(opened) and word(probe + 0x20) == (dest if opened else source)
+                        cpu.mem_write(points, saved_points)
+
+                    assert_replacement_cells(0)
+                    with iso.open("rb") as disc:
+                        disc.seek(PACK + sector183*2048)
+                        group183 = disc.read(size183)
+                    if pfs_iop:
+                        worker.deliver(desc183, reply183)
+                    else:
+                        cpu.mem_write(buf, group183)
+                        write(reply183 + 0x40, 0)
+                        write(reply183 + 0x44, 0)
+                    call(0x2A1F60)
+                    assert bytes(cpu.mem_read(buf, size183)) == group183
+                    assert checksum_passes[-1] == (sum183, sum183) and word(slot2 + 4) == 5
+                    assert_replacement_cells(0)
+                    active_payload = group183
+                    run(0x2701E8, 0x27032C, s1=slot2, s6=1)
+                    assert_replacement_cells(0)
+                    start183 = len(publications)
+                    for n in range(2, len(cells183) + 1, 2):
+                        run(0x2701E8, 0x270330, s1=slot2, s6=1)
+                        assert publications[start183:] == cells183[:n]
+                        assert_replacement_cells(n)
+                    assert word(slot2 + 4) == 9
+                    print("Group 183 reused slot 1; portals 344 -> 5301 and 7657 -> 349 opened on parser updates 6 and 7")
                     cross_group(361)
                     print("361 -> 362 opened on the second group-2 update and closed after group-2 retirement")
                     for seq, original_len in zip(observed2, lengths2):
