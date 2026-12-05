@@ -1955,6 +1955,16 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     added = publications[lengths2[0]:]
                     assert len(added) == 17 and added[:4] == [364, 572, 363, 362]
                     assert all(word(ARRAY + cell*4) for cell in expected + added)
+                    def seed_camera_from_actor(position):
+                        mode = 0xCEEC00
+                        write(context + 0x10, mover)
+                        cpu.mem_write(animation + 0xA0, struct.pack("<4f", *position, 1))
+                        run(0x143650, 0x143760, a0=mode, a1=subject, a2=1, sp=STACK, ra=RETURN)
+                        put(sp=STACK)
+
+                    seed_camera_from_actor(target_pos)
+                    assert word(subject + 0x30) == word(subject + 0x110) == 362
+                    assert word(subject + 0x150) == word(collision + 0x20) == 362
                     # Exercise the original eight-slot selector at its desired-list
                     # boundary. The scores and pressure slots are controlled inputs.
                     records = bytes(cpu.mem_read(SLOT, 8 * 0x1C))
@@ -2001,6 +2011,40 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     assert request["user"] == slot2 and request["path"] == "bigfiles\\183.big"
                     assert word(sends[-1][0] + 0x6C) == buf
                     desc183 = sends[-1][0]
+                    def publish_camera():
+                        write(subject + 0x2C0, 0)
+                        cpu.mem_write(subject + 0x120, bytes(cpu.mem_read(subject + 0x100, 16)))
+                        run(0x1394D0, 0x13963C, s2=subject, s3=subject + 0xF0,
+                            s5=subject + 0x100, s6=subject + 0x10, s7=0x3B0000, sp=STACK)
+                        call(0x213988, a0=subject)
+
+                    assert word(ARRAY + 362*4) == 0 and word(ARRAY + 361*4)
+                    publish_camera()
+                    assert word(0x38CED4) == word(subject + 0x150) == 362
+                    tracker_before = bytes(cpu.mem_read(collision, 0x30))
+                    call(0x1C20B8, a0=collision, a1=collision, a2=points)
+                    assert get("v0") == 0 and bytes(cpu.mem_read(collision, 0x30)) == tracker_before
+
+                    # Invoke the reset explicitly with a missing secondary search seed and
+                    # a resident primary seed supplied by the reference actor.
+                    reference = 0xCEB000
+                    write(context + 0x10, reference)
+                    write(reference + 0xE8, 361)
+                    write(reference + 0xEC, 362)
+                    cpu.mem_write(reference + 0x350, struct.pack("<4f", *source_pos, 1))
+                    write(mover + 0x264, 0)
+                    write(mover + 0xE8, 362)
+                    write(mover + 0xEC, 362)
+                    x, y, z = source_pos
+                    cpu.mem_write(animation + 0x6D0, struct.pack("<4f", x, y-75, z, 1))
+                    call(0x1702D8, a0=mover, a1=0, sp=STACK)
+                    assert word(mover + 0xE8) == word(mover + 0xEC) == word(collision + 0x20) == 361
+                    assert xyz(collision + 0x10) == source_pos
+                    seed_camera_from_actor(source_pos)
+                    assert word(subject + 0x30) == word(subject + 0x110) == 361
+                    publish_camera()
+                    assert word(subject + 0x150) == word(0x38CED4) == 361
+                    print("Camera published retired cell 362 until explicit actor reseed and mode re-entry selected 361")
                     reply183, sector183, size183, _, sum183 = (word(desc183 + n) for n in (0x60, 0x64, 0x68, 0x6C, 0x70))
                     assert (sector183, size183, sum183) == (106818, 521072, 0xCBFBA9A6)
                     cells183 = [5302, 5299, 5298, 5300, 5222, 573, 5220, 340, 5216, 341, 5301, 5539, 348, 349]
