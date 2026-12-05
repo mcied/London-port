@@ -21,7 +21,8 @@ STACK, RETURN = 0xD01000, 0xD02000
 PACK = 1904394240
 
 
-def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False):
+def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, full_group=False):
+    cold_pair = cold_pair or full_group
     manifest = json.loads(Path(__file__).with_name("streaming_inputs.json").read_text())
     blobs = {}
     for item in manifest["inputs"]:
@@ -69,6 +70,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False):
         assert metadata[:4] == b"BIG\0"
     c360, c361 = blobs["cell_360.bin"], blobs["cell_361.bin"]
     assert transfer.startswith(c361 + c360)
+    resident_capacity = struct.unpack_from("<I", metadata, 8)[0] + 0x80
     vertices = lambda b, p: [b[i : i + 16] for i in range(p, p + 64, 16)]
     assert struct.unpack_from("<II", c360, 0x60) == (4, 361)
     assert struct.unpack_from("<II", c361, 0x10) == (4, 360)
@@ -134,6 +136,8 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False):
     checksum_passes = []
     callbacks = []
     visited = set()
+    texture_table = 0x940000
+    pool_backing = 0x960000
     models = []
     instance_counts = []
     first_cell_model_counts = []
@@ -141,6 +145,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False):
     publications = []
 
     def hook(uc, pc, _size, _):
+        nonlocal pool_backing
         if pc == stop:
             uc.emu_stop()
             return
@@ -171,8 +176,14 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False):
         elif pc == 0x26DEE0:  # EE ei; interrupt state is outside this replay
             put(pc=pc + 4)
         elif pc == 0x29DED8:
-            assert get("a0") == 512 * 4
-            put(v0=ARRAY, pc=get("ra"))
+            tables = {resident_capacity * 4: ARRAY, (0x57E4 - 3000) * 4: texture_table}
+            put(v0=tables[get("a0")], pc=get("ra"))
+        elif pc == 0x29DD70:
+            size_needed = get("a0")
+            assert 0 < size_needed < 0x10000
+            put(v0=pool_backing, pc=get("ra"))
+            pool_backing += (size_needed + 15) & ~15
+            assert pool_backing < BUFFER
         elif pc == 0x1F98B0:
             assert get("a0") == 0x18
             models.append(0x860000 + len(models) * 0x20)
@@ -209,10 +220,6 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False):
             put(v0=get("a0"), pc=get("ra"))
         elif pc == 0x312AD8:  # equality is all this caller uses
             put(v0=int(string(get("a0")) != string(get("a1"))), pc=get("ra"))
-        elif pc == 0x274420 and string(get("s2")) == b"image16":
-            # Skip texture registration.
-            # Resume the original chunk-size accounting and advance.
-            put(pc=0x274B38)
         elif pc == 0x2702AC:
             obj = get("s0")
             ident = word(obj)
@@ -223,22 +230,24 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False):
 
     cpu.hook_add(UC_HOOK_CODE, hook)
     put(sp=STACK)
+    call(0x2A41A0, a0=0x851000, a1=3000, a2=0x57E4)
+    write(0x3ADE30, get("v0"))
+    assert word(0x851008) == texture_table
     call(0x1FBA38, a1=0x870000)
     write(0x3F1748 + 0x14, 0x870000)
     write(0x3F1748 + 0xC, 0)
     # Enter after the header allocation. Poison storage to verify the original zero loop.
-    write(0x3A44BC, 0x830000)
-    write(0x830008, 512 - 0x80)
-    cpu.mem_write(ARRAY, bytes([0xFF]) * (512 * 4))
+    map_base = 0x900000
+    cpu.mem_write(map_base, metadata)
+    write(0x3A44BC, map_base)
+    cpu.mem_write(ARRAY, bytes([0xFF]) * (resident_capacity * 4))
     run(0x26DDF4, 0x26DE40, v0=TABLE, s0=0x3A0000, s2=GLOBAL)
-    assert word(GLOBAL) == TABLE and word(TABLE) == 512 and word(TABLE + 4) == ARRAY
-    assert bytes(cpu.mem_read(ARRAY, 512 * 4)) == bytes(512 * 4)
+    assert word(GLOBAL) == TABLE and word(TABLE) == resident_capacity and word(TABLE + 4) == ARRAY
+    assert bytes(cpu.mem_read(ARRAY, resident_capacity * 4)) == bytes(resident_capacity * 4)
     write(
         ARRAY + 4 * 360, 0 if cold_pair else 0xB40100
     )  # neighboring cell already resident in this control
     write(0x3A44B4, BUFFER)
-    map_base = 0x900000
-    cpu.mem_write(map_base, metadata)
     run(0x26DD14, 0x26DD94, t3=map_base, a1=word(map_base + 0xC))
     assert word(0x3A44BC) == map_base
     map_cells = word(0x3A44C4)
@@ -368,6 +377,48 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False):
             assert portal == start + 0x10 and word(portal + 0xC) == portal + 0x50
             assert word(portal + 0x50 + 0xC) == 0
             assert word(portal + neighbor_offset + 4) == neighbor
+        image_groups = []
+        for data, start in ((c361, BUFFER), (c360, BUFFER + len(c361))):
+            offset = 0
+            group = []
+            while offset < len(data):
+                length, tag_id = struct.unpack_from("<II", data, offset + 8)
+                if data[offset:offset + 7] == b"image16":
+                    index = tag_id & 0xFFFF
+                    entry = texture_table + 4 * (index - 3000)
+                    record = word(entry)
+                    assert record and word(record + 0x18) == start + offset + 16
+                    assert int.from_bytes(cpu.mem_read(record, 2), "little") == index
+                    group.append(entry)
+                offset += length + 16
+            image_groups.append(group)
+        first_images, second_images = image_groups
+        assert (len(first_images), len(second_images)) == (21, 22)
+        assert len(set(first_images + second_images)) == 43
+        if full_group:
+            expected = []
+            offset = 0
+            while offset < len(transfer):
+                length, tag_id = struct.unpack_from("<II", transfer, offset + 8)
+                if transfer[offset:offset + 7] == b"fileEnd":
+                    expected.append(tag_id)
+                offset += length + 16
+            assert offset == len(transfer) and len(expected) == 23
+            for index in range(2, len(expected), 2):
+                run(0x2701E8, 0x270330, s1=SLOT, s6=1)
+                assert publications == expected[:index + 2]
+            assert sum(instance_counts) == 953 and len(models) == 376
+            assert word(SLOT + 4) == 9 and word(SLOT + 0x18) == 0
+            for ident in expected:
+                call(0x206688, a0=ident)
+                assert get("v0") != 0 and word(get("v0")) == ident
+            print("Full group: 23 resident cells, 953 instance links, state 9 after 12 updates")
+        call(0x275B20, a0=BUFFER)
+        assert all(word(entry) == 0 for entry in first_images)
+        assert all(word(entry) != 0 for entry in second_images)
+        call(0x275B20, a0=BUFFER + len(c361))
+        assert all(word(entry) == 0 for entry in second_images)
+        print("Image registration and cleanup: 21 entries in cell 361 and 22 in cell 360")
         print("Cold group 1 published 361 then 360 in one update; reciprocal portal links verified")
     else:
         # Stop upon entering post-publication helper, after the JAL delay-slot store.
@@ -409,5 +460,6 @@ if __name__ == "__main__":
     ap.add_argument("--retry-control",action="store_true", help="supply a one-bit payload error before a successful retry")
     ap.add_argument("--cold-pair", action="store_true", help="start both cells absent and execute one two-cell publication update")
     ap.add_argument("--pfs-iop", action="store_true", help="execute PFS.IRX and bridge CD and SIF hardware calls")
+    ap.add_argument("--full-group", action="store_true", help="continue through all 23 group-1 cells")
     args = ap.parse_args()
-    replay(args.iso, args.inputs, args.retry_control, args.cold_pair, args.pfs_iop)
+    replay(args.iso, args.inputs, args.retry_control, args.cold_pair, args.pfs_iop, args.full_group)
