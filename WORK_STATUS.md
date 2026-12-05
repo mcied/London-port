@@ -477,3 +477,9 @@ A separate original waypoint continuation can consume a queued 361 and set only 
 A continuous diagnostic from the original follower callback entry at 0x1b1438 confirmed the waypoint mirror write before return to 0x1b18c4. The same call then reaches the common update at 0x176ff0, the original virtual call to 0x17d558, and character update entry at 0x167e78. The primary is still 362 and the mirror 361 on entry. This run stops in an unsupported vector instruction during the character animation read. The later on-foot overwrite is verified by the separate bounded replay above.
 
 After the detach cases that produce cell ID zero, a controlled call through the ordinary reset guard keeps all three IDs at zero. The guard tests literal -1 even when zero came directly from the original detach.
+
+### Native detach timing and cutscene archive transfer
+
+The original animation query supplies progress to the detach state switch. The fixture provides an active four-frame channel. At frame three, a matching previous progress of 0.75 and a live attachment allow state 0x0f to call the detach method. Previous progress 0.9, progress exactly 0.5, a missing attachment or state 0x10 bypass it in their respective controls. The native path then produces the existing outcomes for resident, retired and absent embedded vehicle cells. Qwen4 predicted all five dispatch decisions from the tested conditions.
+
+The campaign test separately resumes at the original phase-2 filename branch with controlled cutscene storage. Campaign entry 8 resolves the mark7 archive, issues its original read and completes with the expected checksum and first record header. Both direct and IOP delivery use the same lookup and EE completion path. The actor and camera still hold their stale IDs at the reservation boundary. The camera still holds 361 at the mark7 transfer boundary. This test stops before archive playback.
