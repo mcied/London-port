@@ -451,6 +451,11 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
         user=SLOT,
     )
     assert word(SLOT + 4) == 4 and observe("request accepted") == 0
+    # Retirement cannot cancel an outstanding read. The same descriptor and
+    # callback must still complete the request after the refusal.
+    slot_before = bytes(cpu.mem_read(SLOT, 0x1C))
+    call(0x2703E8, a0=SLOT)
+    assert get("v0") == 0 and bytes(cpu.mem_read(SLOT, 0x1C)) == slot_before
     assert sends == [(descriptor, 0x70)]
     assert [word(descriptor + k) for k in (0x64, 0x68, 0x6C, 0x70, 0x74, 0x78)] == [
         sector,
@@ -509,6 +514,13 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
     )
     assert word(0x3AD03C) == 0
     assert word(SLOT + 4) == 5 and observe("completion callback") == 0
+    # Fork at completion: the group can be discarded before parser startup.
+    # Replay the normal parser path below with the same completed-read slot.
+    slot_before = bytes(cpu.mem_read(SLOT, 0x1C))
+    call(0x2703E8, a0=SLOT)
+    assert get("v0") == 1 and bytes(cpu.mem_read(SLOT, 0x1C)) == bytes(12) + slot_before[12:]
+    assert word(ARRAY + 361*4) == 0
+    cpu.mem_write(SLOT, slot_before)
     run(0x2701E8, 0x27032C, s1=SLOT, s6=1)
     assert word(SLOT + 4) == 6 and observe("pending parse") == 0
     if cold_pair:
@@ -548,6 +560,13 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
         assert instance_counts == [36, 55] and first_cell_model_counts == [36, 16]
         assert scene or word(0x3F1748 + 0xC) == 0
         assert publications == [361, 360]
+        # The parser has published two cells and still owns the slot.
+        slot_before = bytes(cpu.mem_read(SLOT, 0x1C))
+        published_pair = bytes(cpu.mem_read(ARRAY + 360*4, 8))
+        assert word(SLOT + 4) == 6 and all(struct.unpack("<II", published_pair))
+        call(0x2703E8, a0=SLOT)
+        assert get("v0") == 0 and bytes(cpu.mem_read(SLOT, 0x1C)) == slot_before
+        assert bytes(cpu.mem_read(ARRAY + 360*4, 8)) == published_pair
         assert word(SLOT + 0x14) == BUFFER + len(c361) + len(c360)
         assert word(SLOT + 0x18) == size - len(c361) - len(c360)
         assert word(SLOT + 4) == 6
@@ -1647,6 +1666,25 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     assert all(word(SLOT + i*0x1C) == group and word(SLOT + i*0x1C + 4) == 9
                                for i, group in enumerate(camera_groups))
                     print("Fixed camera filled all eight slots with 134 resident cells; ninth pass issued no request")
+                    for heading, bearing, gap in (
+                        (4095, 1, 2), (0, 2048, 2048), (0, 2049, 2047), (1024, 1024, 0),
+                    ):
+                        write(0x3A46D0, bearing)
+                        run(0x26E21C, 0x26E248, s0=heading, s1=0x3A0000, sp=STACK)
+                        assert get("v0") == gap
+
+                    # Exercise the two angular weights on the same odd negative
+                    # score. The guest reloads camera heading from this frame.
+                    write(0x3A46D0, 1)
+                    for angle, heading, intermediate, final in (
+                        (512, 513, -7, -3), (513, 1025, -11, -8),
+                        (1025, 4095, -15, -7), (1024, 1026, -11, -11),
+                    ):
+                        cpu.mem_write(STACK + 0x290, struct.pack("<QQ", heading, 0))
+                        run(0x26F6DC, 0x26F728, sp=STACK, v0=angle, s3=-15, fp=-1)
+                        assert get("s3") & 0xFFFFFFFF == intermediate & 0xFFFFFFFF
+                        run(0x26F728, 0x26F78C)
+                        assert get("s3") & 0xFFFFFFFF == final & 0xFFFFFFFF
                     cpu.mem_unmap(arena, 0x800000)
                     pool_limit = BUFFER
                     for seq, original_len in zip(observed2, lengths2):
