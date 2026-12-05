@@ -234,7 +234,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
         # EE quadword saves/restores: only low 32-bit scalar register lanes are live here.
         if pc == 0x312688:
             fmt = string(get("a1"))
-            assert fmt in (b"bigfiles\\%d.big", b"%d")
+            assert fmt in (b"bigfiles\\%d.big", b"%d", b"missions/%d.bin", b"cutseq/mark%i/xmlpack.bin", b"cutseq/frank%i/xmlpack.bin")
             path = fmt % get("a2")
             uc.mem_write(get("a0"), path + b"\0")
             put(v0=len(path), pc=get("ra"))
@@ -775,7 +775,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             cutscene = 0xC90000
             with iso.open("rb") as disc:
                 leaf_pos = 0
-                packs_tested = 0
+                camera_headers = {}
                 while True:
                     name = header.find(b"xmlpack", leaf_pos)
                     if name < 0:
@@ -839,16 +839,39 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                                 assert word(0x3A5EF8) == prior_time
                                 assert struct.unpack("<f", cpu.mem_read(cutscene + 0x1260, 4))[0] == now
                                 put(sp=STACK)
-                    packs_tested += 1
-                assert packs_tested == 37
+                    assert pack_sector not in camera_headers
+                    camera_headers[pack_sector] = (pack[offset:offset + 48], size_bytes, expected_sum)
+                assert len(camera_headers) == 37
                 print("Verified transition flag timing on 37 disc cutscene headers")
             with iso.open("rb") as disc:
                 for mission_number, expected_spawns in mission_cases:
-                    path = f"missions/{mission_number}.bin".encode()
-                    cpu.mem_write(chunk, path + b"\0")
+                    # Follow the campaign table from the preceding cutscene slot.
+                    campaign = 0x3A9A00
+                    row, slot, mark = (9, 2, 7) if mission_number == 10 else (11, 0, 8)
+                    write(campaign + 0xC, row)
+                    write(campaign + 0x10, slot)
+                    write(campaign + 0x14, 0)
+                    run(0x297024, 0x2970C0, sp=STACK)
+                    assert word(0x3AB25C) == 0x298018 and word(campaign + 0x18) == mark + 1
+                    run(0x2983B4, 0x27DBE0, s0=0x3B0000, s1=0x3B0000, s4=0x3B0000, v0=cutscene)
+                    cut_path = string(get("a1"))
+                    assert cut_path == f"cutseq/mark{mark}/xmlpack.bin".encode()
+                    call(0x2A0F18, a0=get("a1"), a1=0)
+                    cam_data, cam_size, cam_checksum = camera_headers[get("v0")]
+                    assert word(0x3ACEE4) == cam_size and word(0x3ACEE8) == cam_checksum
+                    cpu.mem_write(chunk, cam_data)
+                    run(0x27DCA8, 0x27E1C4, s3=chunk, s6=cutscene)
+                    assert word(cutscene + 0x1478) == word(chunk + 28)
+                    call(0x290690, a0=campaign)
+                    run(0x297024, 0x2970C0, sp=STACK)
+                    assert word(0x3AB25C) == 0x2970D8
                     prior_sends = len(sends)
-                    call(0x2A6A98, a0=chunk, a1=16, a2=0x271E20, a3=owner, t0=0)
+                    put(sp=STACK)
+                    run(0x29618C, 0x2961AC)
+                    assert string(STACK) == f"missions/{mission_number}.bin".encode()
+                    run(0x2961AC, 0x2961CC)
                     assert get("v0") == 1 and len(sends) == prior_sends + 1
+                    print("Campaign", row, slot, cut_path.decode(), "precedes mission", mission_number)
                     mission_desc, message_size = sends[-1]
                     assert message_size == 0x70
                     mission_reply = word(mission_desc + 0x60)
