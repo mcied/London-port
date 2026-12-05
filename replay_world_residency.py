@@ -13,6 +13,7 @@ from unicorn import (
     UC_MODE_MIPS64,
     UC_MODE_LITTLE_ENDIAN,
     UC_HOOK_CODE,
+    UC_HOOK_MEM_WRITE,
 )
 from unicorn import mips_const as reg
 
@@ -1536,6 +1537,39 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     print("Group 183 reused slot 1; portals 344 -> 5301 and 7657 -> 349 opened on parser updates 6 and 7")
                     cross_group(361)
                     print("361 -> 362 opened on the second group-2 update and closed after group-2 retirement")
+                    # Age a real resident group while the desired group is
+                    # refreshed from INT_MIN. Record each guest write to catch
+                    # any transient store in the branch-likely delay slot.
+                    expired = 0x80000000
+                    score_writes = []
+                    def record_score(_cpu, _access, address, size, value, _data):
+                        assert address == slot2 + 8 and size == 4
+                        score_writes.append(value & 0xFFFFFFFF)
+
+                    def age_slots(mode):
+                        write(STACK + 0x200, 1)
+                        write(STACK + 0x220, 42)
+                        write(STACK + 0x24C, STACK + 0x200)
+                        write(0x3A4330, mode)
+                        run(0x26FA54, 0x26FB7C, sp=STACK, s7=1)
+
+                    watch = cpu.hook_add(UC_HOOK_MEM_WRITE, record_score, begin=slot2 + 8, end=slot2 + 8)
+                    for initial, first_score in [(-1199, -1209), (-1200, expired)]:
+                        write(slot2 + 8, initial)
+                        write(SLOT + 8, expired)
+                        score_writes.clear()
+                        age_slots(3)
+                        assert score_writes == [first_score & 0xFFFFFFFF] and word(SLOT + 8) == 42
+                        age_slots(3)
+                        assert score_writes == [first_score & 0xFFFFFFFF, expired]
+                        assert word(slot2 + 4) == 9
+                        assert_replacement_cells(14)
+                    cpu.hook_del(watch)
+                    write(0x3A4350, 1)
+                    age_slots(1)
+                    assert word(slot2) == word(slot2 + 4) == 0
+                    assert_replacement_cells(0)
+                    print("Omitted group 183 aged to INT_MIN, stayed resident in mode 3, and retired in mode 1")
                     for seq, original_len in zip(observed2, lengths2):
                         del seq[original_len:]
                     pool_backing, transform_copies = pool2, copies2
