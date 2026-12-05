@@ -536,7 +536,9 @@ The tested actor class queries mask 0x20 in its held-button field at controller 
 
 ### Default camera recovery versus mission source selection
 
-The full original default-camera tick first copies its own base tracker and checks its resident cell. With retired base 361 it leaves the camera invalid and publishes -1. With resident base 398 it publishes 398. The independent actor primary and mirror remain stale at 361 in both runs. The default mode callback itself returns immediately.
+Before campaign cutscene ID 8 retires group 1, the original default-camera tick renders and publishes resident cell 361. With the camera still active after retirement, two successive ticks each copy the base tracker to the second source, then stop validating when the base lookup at 0x1394fc returns zero. Neither tick reaches the second lookup at 0x139534 or the output copy at 0x1395f4. The active output retains 361, which the publisher returns on both ticks.
+
+The native campaign teardown subsequently resets the output tracker to inactive with ID −1. The cached global changes to −1 at its next publication. From that reset state the same missing base cell leaves the output inactive, while resident base 398 passes both lookups and becomes the rendered ID. The independent actor primary and mirror remain at 361 throughout the two post-reset controls. These results cover the original default-camera mode with the target override at subject +0x2c0 cleared.
 
 The separate mission initializer ordinarily obtains the active actor's primary tracker. In the controlled stale case, it copies 361 to both camera sources even though the actor mirror is 398 and movement lookup fails. With both saved-camera flags supplied, it instead uses the original saved-camera record for 398. The replay observes the two branches before either continues into camera-mode selection. Normal activation of the second saved-camera flag remains unverified.
 
@@ -580,6 +582,12 @@ The phase-6 startup stores write cell 3940 to the actor's mirrors at +0xe8 and +
 
 Seven further controls start after the mission decoder. Clearing the resident pointer skips the cell classifier and advances the timeout, while still reaching the movement function at 0x167e78. Exactly 4.0 preserves the latch, and a value above 4.0 runs cleanup and clears the timer. The second cleanup runs only when the latch was set. The classifier uses flag bit 1 when bit 0 is set and checks for the case-sensitive substring `ArtInte` in the cell name when bit 0 is clear. All controls preserve the three actor IDs at movement entry. The cleanup controls supply empty teardown lists and a zeroed metric buffer.
 
+### Mission 10 startup vehicle request
+
+The phase-5 continuation reaches the original slot-0 initializer for cell 3326. With the model catalog empty, it stops at the model dereference in 0x2e1390 even though the vehicle’s outer and embedded trackers have already received 3326.
+
+A separate bounded diagnostic initializes the original catalog at 0x2dd030 with verified `cars/getaway.car` and `cars/cars.csv` data and supplied allocation backing. The game creates 129 entries. Its name normalizer converts the mission’s `jake` to `JAKE`, and the exact-name lookup at 0x2dcf88 returns entry 126. The native request at 0x2c1ef8 then queues `cars/JAKE.bnt`. The direct and IOP profiles both deliver its 277,872 bytes, pass checksum 0xb19df025 and advance the model slot from state 2 to state 3. The diagnostic enters the original model parser at 0x275430 with that name and payload. Model construction and the subsequent slot-0 initializer still require a replay through the parser.
+
 ### Vehicle camera entry and first lookup
 
 The vehicle camera's mode threshold uses the attached object's dimension. At the controlled boundary of 1000, regular vehicle-camera entry copies the tracker from the vehicle indexed by the actor, even when the attachment pointer refers to a different object. At 1001, the large-vehicle entry returns immediately and preserves the provisional camera ID. The replay tests the threshold with both a stale actor source and a supplied saved camera source. The actual mission 10 vehicle dimension remains outside this control.
@@ -592,4 +600,6 @@ The full regular-mode tick uses the original 64-bin camera initialization and a 
 
 The streaming scheduler calls the original camera reader again and consumes its return at 0x271308. In the startup fixture, both rendered values lead to the startup cell 361 in group 1. With streaming and gameplay both set to mode 2, the same return selects group 3 for 398 and group 2 for 362 from the disc map. In each active control, the selector changes the selected resident slot priority from −2147483648 to 2147483647 by 0x26fb08. Direct and IOP delivery agree.
 
-Continuing the active scheduler step with rendered cell 398 retires group 2 from slot 1 and clears all 17 resident cell pointers in that group. With preserved rendered cell 362, the same step retires group 94 from slot 6 and clears its 10 pointers. Each branch queues group 1 in the vacated slot, keeps the rendered cell resident and leaves slot 0 reserved. The request reaches state 4 with a pending timer of 100. Both storage profiles confirm this EE request; the diagnostic leaves the replacement transfer pending.
+Continuing the active scheduler step with rendered cell 398 retires group 2 from slot 1 and clears all 17 resident cell pointers in that group. With preserved rendered cell 362, the same step retires group 94 from slot 6 and clears its 10 pointers. Each branch queues group 1 in the vacated slot, keeps the rendered cell resident and leaves slot 0 reserved. The request reaches state 4 with a pending timer of 100. Both storage profiles confirm this EE request.
+
+The replacement in each slot reads the same 523,952-byte group and passes the original checksum 0x66bdbe6e. The completion callback puts the slot in state 5 and changes the pending group field to −1. The first parser call initializes the slot in state 6. On the next call, the delay-slot store at 0x2702a8 publishes cell 361. Cell 360 is still absent at that boundary. The rendered and cached camera IDs remain at their respective values of 398 and 362.
