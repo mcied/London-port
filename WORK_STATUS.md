@@ -124,6 +124,8 @@ The populated second-frame primary callback now returns to the original outer fr
 
 The bounded worker now consumes all 47 second-frame jobs in order, ending at consumer/producer 91/91. The original clock then advances from 102 to 103 under one modeled tick, rotates to the retained display descriptor and releases the outer-frame wait. Hardware completions are modeled and destination pixel bytes remain unchanged.
 
+The third-frame neutral and held-right controls now diverge in original phase candidates, the cell-360 sweep delta and live actor position. Both sweeps return no contact for the tested scene. The original position command and live actor XYZ agree even though the entity position cache is identical between controls.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
