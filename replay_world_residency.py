@@ -88,12 +88,20 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
     section_header = struct.unpack_from("<I", elf, 0x20)[0]
     text_offset, text_size = struct.unpack_from("<II", elf, section_header + 40 + 16)
     text = bytearray(elf[text_offset : text_offset + text_size])
+    from replay_portal_vu import PortalVU
+    portal_vu = PortalVU()
+    portal_ops = {}
     stack_wide = {}
     wide_ops = {}
     high_lanes = [0] * 32
     for pos in range(0, len(text) - 3, 4):
         ins = struct.unpack_from("<I", text, pos)[0]
         opcode = ins >> 26
+        pc = 0x100000 + pos
+        if scene and (0x206394 <= pc <= 0x2063F0 or 0x1CB4B8 <= pc <= 0x1CB584) and opcode in (0x12, 0x36, 0x3E):
+            portal_ops[pc] = ins
+            struct.pack_into("<I", text, pos, 0)
+            continue
         is_unpack = opcode == 0x1C and (ins & 63) == 8 and ((ins >> 6) & 31) in (0x12, 0x16)
         if scene and ((opcode in (0x1E, 0x1F) and ((ins >> 21) & 31) != 29) or is_unpack):
             wide_ops[0x100000 + pos] = ins
@@ -177,27 +185,8 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             uc.emu_stop()
             return
         visited.add(pc)
-        # Vector-unit boundaries for the finite, nondegenerate portal fixtures.
-        # The EE chooses the actual winding before entering either vector block.
-        if pc in (0x206394, 0x2063B0):
-            vertices_base = get("s0") + 0x10
-            indices = (3, 0, 2) if pc == 0x206394 else (0, 1, 3)
-            a, b, c = (xyz(vertices_base + 16*i) for i in indices)
-            n = cross(delta(b, a), delta(c, a))
-            length = math.sqrt(dot(n, n))
-            uc.mem_write(get("s1"), bytes(uc.mem_read(vertices_base + 16*indices[0], 16)))
-            uc.mem_write(get("s2"), struct.pack("<4f", *(v / length for v in n), 0))
-            put(pc=0x2063F4)
-            return
-        if pc == 0x1CB4B8:
-            corners = [xyz(get("a0") + i*16) for i in range(4)]
-            normal, point = xyz(get("a1")), xyz(get("a2"))
-            mask = 0
-            for i, start in enumerate(corners):
-                edge = delta(corners[(i + 1) % 4], start)
-                if dot(cross(edge, normal), delta(point, start)) < 0:
-                    mask |= 1 << (4 + i)
-            put(v0=mask, pc=0x1CB58C)
+        if pc in portal_ops:
+            portal_vu.execute(uc, portal_ops[pc])
             return
         if pc in stack_wide:
             # Unicorn handles the lower 64 bits and the branch delay slot.
@@ -485,7 +474,37 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
     if cold_pair:
         # Empty optional post-publication registries for this control.
         write(0x3A3538, 0x850000)
-        run(0x2701E8, 0x270330, s1=SLOT, s6=1)
+        if full_group and scene:
+            # Interleave a move at the first actual publication in one parser
+            # update. Preserve its CPU frame while running the observer's calls.
+            run(0x2701E8, 0x2702AC, s1=SLOT, s6=1)
+            assert word(ARRAY + 361*4) and word(ARRAY + 360*4) == 0
+            parser_cpu = cpu.context_save()
+            parser_lanes = high_lanes.copy()
+            put(sp=0xC84000)
+            probe, points = 0xC81000, 0xC82000
+            write(probe + 0x24, 0x3C8DE8)
+            corners = [struct.unpack_from("<3f", c360, i) for i in range(0x70, 0xB0, 16)]
+            center = tuple(sum(axis) / 4 for axis in zip(*corners))
+            normal = cross(delta(corners[0], corners[3]), delta(corners[2], corners[3]))
+            norm = math.sqrt(dot(normal, normal))
+            unit = tuple(x / norm for x in normal)
+            for i, distance in enumerate((-4, 4)):
+                point = tuple(c + distance*n for c, n in zip(center, unit))
+                cpu.mem_write(points + 16*i, struct.pack("<4f", *point, 1))
+            call(0x1C1FB8, a0=probe, a1=points, a2=361)
+            before_move = bytes(cpu.mem_read(probe, 0x30))
+            call(0x1C20B8, a0=probe, a1=probe, a2=points + 16)
+            assert get("v0") == 0 and bytes(cpu.mem_read(probe, 0x30)) == before_move
+            cpu.context_restore(parser_cpu)
+            high_lanes[:] = parser_lanes
+            run(0x2702AC, 0x270330)
+            assert word(ARRAY + 360*4)
+            call(0x1C20B8, a0=probe, a1=probe, a2=points + 16)
+            assert get("v0") == 1 and word(probe + 0x20) == 360
+            print("Identical 361 -> 360 move failed before cell 360 publication and succeeded after it")
+        else:
+            run(0x2701E8, 0x270330, s1=SLOT, s6=1)
         assert instance_counts == [36, 55] and first_cell_model_counts == [36, 16]
         assert scene or word(0x3F1748 + 0xC) == 0
         assert publications == [361, 360]
@@ -575,11 +594,34 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             write(subject + 0x1B4, target)
             write(subject + 0x2C0, 1)
             write(0x35D708, 1)
-            corners = [struct.unpack_from("<3f", c360, i) for i in range(0x70, 0xB0, 16)]
-            center = tuple(sum(axis) / 4 for axis in zip(*corners))
-            normal = cross(delta(corners[0], corners[3]), delta(corners[2], corners[3]))
-            norm = math.sqrt(dot(normal, normal))
-            unit = tuple(x / norm for x in normal)
+            # Use the original VU sign mask as an independent check for all four
+            # edges of both on-disc windings. The CPU accepts either common sign.
+            for ident, neighbor in ((360, 361), (361, 360)):
+                portal = word(word(ARRAY + ident*4) + 4)
+                while portal and word(portal + 4) != neighbor:
+                    portal = word(portal + 0xC)
+                assert portal
+                plane, n_addr, test_point = 0xCAA000, 0xCAA010, 0xCAA020
+                call(0x206350, a0=portal, a1=ident, a2=plane, a3=n_addr)
+                n = xyz(n_addr)
+                assert abs(dot(n, n) - 1) < 0.00001
+                assert abs(dot(n, unit) - (1 if ident == 360 else -1)) < 0.00001
+                vertices = [xyz(portal + 0x10 + 16*i) for i in range(4)]
+                for edge_index in range(-1, 4):
+                    point = center
+                    if edge_index >= 0:
+                        v, w = vertices[edge_index], vertices[(edge_index + 1) % 4]
+                        point = tuple(c + 1.25*((x + y)/2 - c) for x, y, c in zip(v, w, center))
+                    cpu.mem_write(test_point, struct.pack("<4f", *point, 1))
+                    run(0x1CB4B8, 0x1CB58C, a0=portal + 0x10, a1=n_addr, a2=test_point, ra=RETURN)
+                    sign_mask = get("v0") & 0xF0
+                    run(0x1CB58C, RETURN)
+                    assert get("v0") == (edge_index == -1)
+                    if edge_index == -1:
+                        center_mask = sign_mask
+                        assert center_mask in (0, 0xF0)
+                    else:
+                        assert sign_mask == center_mask ^ (0x80 >> edge_index)
             # Same-side and outside-the-quad segments must keep the source cell.
             edge = delta(corners[1], corners[0])
             cases = ((360, 361, 1, 0, -4), (361, 360, -1, 0, -4),
@@ -604,6 +646,20 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                 call(0x213988, a0=subject)
                 assert word(0x38CED4) == dest
                 if source != dest:
+                    neighbor_slot = ARRAY + dest*4
+                    resident = word(neighbor_slot)
+                    write(neighbor_slot, 0)
+                    # Restart with the original source position and ID. A portal
+                    # hit with an absent neighbor must preserve the copied tracker.
+                    run(0x1395EC, 0x1395FC, s2=subject, s3=subject + 0xF0)
+                    unchanged = bytes(cpu.mem_read(subject + 0x130, 0x30))
+                    call(0x1C20B8, a0=subject + 0x130, a1=subject + 0x130, a2=target + 0xB0)
+                    assert get("v0") == 0 and bytes(cpu.mem_read(subject + 0x130, 0x30)) == unchanged
+                    call(0x213988, a0=subject)
+                    assert word(0x38CED4) == source
+                    write(neighbor_slot, resident)
+                    call(0x1C20B8, a0=subject + 0x130, a1=subject + 0x130, a2=target + 0xB0)
+                    assert get("v0") == 1 and word(subject + 0x150) == dest
                     prior_ram = bytes(cpu.mem_read(0x100000, 0xD00000))
                     prior_cpu = cpu.context_save()
                     prior_lanes = high_lanes.copy()
