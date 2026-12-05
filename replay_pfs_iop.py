@@ -92,6 +92,8 @@ class PfsWorker:
         assert self.calls == [(0, 1)]
         assert self.reads == [(self.word(0x4970) + sector + offset // 2048, (min(32768, size - offset) + 2047) // 2048) for offset in range(0, size, 32768)]
         assert self.dmas[:-1] == [(dest + offset, min(32768, size - offset) & ~63) for offset in range(0, size, 32768)]
-        assert self.dmas[-1] == (reply, 128) and size % 64 == 48
-        assert struct.unpack("<II", self.ee.mem_read(reply + 0x40, 8)) == (48, 0)
-        print(f"PFS worker: {len(self.reads)} CD reads, {len(self.dmas)} DMA submissions, 48 reply-tail bytes")
+        tail = size % 64
+        expected_reply_dma = (reply, 128) if tail else (reply + 64, 64)
+        assert self.dmas[-1] == expected_reply_dma
+        assert struct.unpack("<II", self.ee.mem_read(reply + 0x40, 8)) == (tail, 0)
+        print(f"PFS worker: {len(self.reads)} CD reads, {len(self.dmas)} DMA submissions, {tail} reply-tail bytes")
