@@ -92,6 +92,8 @@ The original auxiliary camera tail returns after publishing environment-map reso
 
 The original graphics worker now consumes all five queued auxiliary jobs in order in the bounded replay. It issues the 4,096-quadword readback command, restores graphics register state, signals the gate, and advances the consumer to match the producer. Semaphore and DMA completion replies are supplied by the test. The destination pixel bytes stay unchanged. The next source path is the primary camera draw continuation.
 
+The original primary camera dispatcher now selects its active light, configures the fourth camera, and publishes a 14-payload-quadword light target setup packet in slot 6. An inactive-light control reaches the original primary draw entry with the verified owner and camera. Camera backing and kernel replies remain fixture-supplied. Active light drawing, primary submission and frame acknowledgement are open.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
