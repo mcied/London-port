@@ -101,10 +101,16 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
         ins = struct.unpack_from("<I", text, pos)[0]
         opcode = ins >> 26
         pc = 0x100000 + pos
-        if scene and (0x102190 <= pc <= 0x102228 or 0x1016CC <= pc <= 0x1016EC or 0x120B28 <= pc <= 0x120B68 or
+        if scene and (0x102190 <= pc <= 0x102228 or 0x110EC0 <= pc <= 0x110EDC or
+                      0x1110C8 <= pc <= 0x1110E8 or 0x1016CC <= pc <= 0x1016EC or 0x120B28 <= pc <= 0x120B68 or
                       0x30D688 <= pc <= 0x30D6C8 or 0x30D770 <= pc <= 0x30D794 or
                       0x206394 <= pc <= 0x2063F0 or 0x1CB4B8 <= pc <= 0x1CB584) and opcode in (0x12, 0x36, 0x3E):
             portal_ops[pc] = ins
+            struct.pack_into("<I", text, pos, 0)
+            continue
+        if scene and pc == 0x311AC4:  # PCPYH v1,t0 in the native short memset.
+            assert ins == 0x70081EE9
+            wide_ops[pc] = ins
             struct.pack_into("<I", text, pos, 0)
             continue
         is_unpack = opcode == 0x1C and (ins & 63) == 8 and ((ins >> 6) & 31) in (0x12, 0x16)
@@ -282,7 +288,11 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             lhs = uc.reg_read(reg.UC_MIPS_REG_0 + rs)
             rhs = uc.reg_read(reg.UC_MIPS_REG_0 + rt)
             op = ins >> 26
-            if op in (0x1E, 0x1F):
+            if ins == 0x70081EE9:
+                repeat_halfword = 0x0001000100010001
+                uc.reg_write(reg.UC_MIPS_REG_0 + rd, (rhs & 0xFFFF) * repeat_halfword)
+                high_lanes[rd] = (high_lanes[rt] & 0xFFFF) * repeat_halfword
+            elif op in (0x1E, 0x1F):
                 displacement = (ins & 65535) - ((ins & 32768) << 1)
                 addr = (lhs + displacement) & 0xFFFFFFF0
                 if op == 0x1E:
@@ -1455,6 +1465,8 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     assert message_size == 0x70 and word(group_desc + 0x78) == group_slot
                     assert group_slot == SLOT and group_buffer == BUFFER
                     assert word(group_slot + 4) == 4 and word(ARRAY + 360*4) == 0
+                    startup_entry = ARRAY + current_cell * 4
+                    assert word(startup_entry) == 0
                     disc.seek(PACK + group_sector*2048)
                     group_payload = disc.read(group_size)
                     if pfs_iop:
@@ -1467,8 +1479,10 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     assert checksum_passes[-1] == (group_checksum, group_checksum)
                     assert bytes(cpu.mem_read(group_buffer, group_size)) == group_payload
                     assert word(group_slot + 4) == 5 and word(group_slot + 0xC) == group_buffer
+                    assert word(startup_entry) == 0
                     run(0x2701E8, 0x27032C, s1=group_slot, s6=1)
                     assert word(group_slot + 4) == 6 and word(group_slot + 0x18) == group_size
+                    assert word(startup_entry) == 0
                     active_payload = group_payload
                     observed = (publications, allocated, models, instance_counts, first_cell_model_counts)
                     lengths = [len(seq) for seq in observed]
@@ -1512,9 +1526,35 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                                 assert word(obj + 4) == 0
                                 cleared_heads.add(obj)
                         watch = cpu.hook_add(UC_HOOK_CODE, check_portal_constructor, begin=0x205350, end=0x2053A4)
+                    # The campaign phase-4 caller uses the same startup owner. Replay its
+                    # lookup after the scheduler boundary, preserving this parser's tick.
+                    def campaign_lookup(expected_end):
+                        regs = cpu.context_save()
+                        run(0x29911C, 0x2960F8, sp=STACK - 0x1000, s2=0x3B0000)
+                        assert get("s1") == current_cell
+                        run(0x296100, expected_end)
+                        if expected_end == 0x2AEF40:
+                            assert get("a0") == 0 and get("ra") == 0x299138
+                        cpu.context_restore(regs)
+
+                    assert word(0x3AAF00) == 1
+                    campaign_lookup(0x2994D8)
+                    first_update = {10: 1, 11: 3}[mission_number]
                     for offset in range(0, len(cell_order), 2):
                         run(0x2701E8, 0x270330, s1=group_slot, s6=1)
                         assert publications[lengths[0]:] == cell_order[:offset + 2]
+                        update = offset // 2 + 1
+                        assert bool(word(startup_entry)) == (update >= first_update)
+                        if update == first_update:
+                            assert word(group_slot + 4) == 6 and word(0x3AE33C) == 1
+                            assert word(0x3A4330) == 1
+                            campaign_lookup(0x2994D8)
+                            # With mode 2 as a control, the same live cell passes the gate.
+                            write(0x3A4330, 2)
+                            campaign_lookup(0x2AEF40)
+                            assert word(0x3AAF00) == 0
+                            write(0x3A4330, 1)
+                            write(0x3AAF00, 1)
                     assert word(group_slot + 4) == 9 and word(group_slot + 0x18) == 0
                     for cell in cell_order:
                         call(0x206688, a0=cell)
@@ -2318,6 +2358,20 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                             # tracker. Keep the outer ID at 361 in every trial.
                             # The controller-driven actor class uses a vehicle wrapper
                             # at +0x94. Isolate the subsequent default-class clip control.
+                            def set_clip():
+                                # One active animation channel, four frames, forward playback.
+                                channel = animation + 0xB0
+                                write(animation + 0x4C, 0)
+                                write(channel + 0x28, 0)
+                                write(channel + 0x2C, -1)
+                                write(channel + 0x388, 0)
+                                write(channel + 0x38, 0x3F800000)
+                                write(channel + 0x78, 0x40800000)
+                                write(channel + 0x98, 0xDB6000)
+                                write(0xDB6000, 0xDB6100)
+                                write(0xDB6100, 1)
+                                return channel
+
                             input_state = bytes(cpu.mem_read(0x100000, 0xD00000))
                             input_regs, input_lanes = cpu.context_save(), high_lanes.copy()
                             write(mover + 0x448, 0x3C7FB8)
@@ -2359,21 +2413,46 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                             assert get("a1") == 15 and word(mover + 0x50) == 0
                             run(0x16EF8C, 0x16EF94)
                             assert get("v0") == 1 and word(mover + 0x50) == 15
+                            # Supply a later clip sample while preserving the requested state.
+                            channel = set_clip()
+                            cpu.mem_write(channel + 0x48, struct.pack("<f", 3))
+                            cpu.mem_write(mover + 0x36C, struct.pack("<f", 0.75))
+                            assert word(0x3C7FB8 + 0xAC) == 0x18A690
+                            for index in range(4):
+                                write(0x3EE3F8 + 4 * index, 0xDB7000 + 32 * index)
+                            for field, obj, member in ((0x7D0, 0xDB8500, 0x630), (0x7D4, 0xDB8000, 0x700)):
+                                write(mover + field, obj)
+                                call(0x1C5B68, a0=obj)
+                                call(0x1C5BC8, a0=obj, a1=mover + member, a2=0, a3=0, t0=1)
+                                write(obj + 0x3DC, 1)
+                            write(0x3AED60, 0xDBB000)
+                            write(mover + 0x894, 0xDBD000)
+                            write(0xDBD024, 0x3C8DE8)
+                            cpu.mem_write(hit_object + 0x40, struct.pack("<4f", *source_pos, 1))
+                            write(mover + 0x8C, 2)
+                            run(0x194FDC, 0x195820, s3=mover, sp=STACK)
+                            assert word(mover + 0x1CC) == hit_object and word(mover + 0x50) == 15
+                            write(mover + 0x8C, 0)
+                            clip_state = bytes(cpu.mem_read(0x100000, 0xD00000))
+                            clip_regs, clip_lanes = cpu.context_save(), high_lanes.copy()
+                            for embedded, expected_cell in ((362, 0), (361, 361)):
+                                cpu.mem_write(0x100000, clip_state)
+                                cpu.context_restore(clip_regs)
+                                high_lanes[:] = clip_lanes
+                                write(hit_object + 0x50, embedded)
+                                run(0x194FDC, 0x18A690, s3=mover, sp=STACK)
+                                assert get("ra") == 0x195254 and get("a0") == mover
+                                run(0x18A690, 0x170780)
+                                assert get("ra") == 0x18A8F4
+                                run(0x170780, 0x18A8F4)
+                                assert word(mover + 0x1CC) == 0 and word(hit_object + 0x20) == 362
+                                assert word(mover + 0xE8) == word(mover + 0xEC) == word(collision + 0x20) == expected_cell
+                            del clip_state
                             cpu.mem_write(0x100000, input_state)
                             del input_state
                             cpu.context_restore(input_regs)
                             high_lanes[:] = input_lanes
-                            # One active animation channel, four frames, forward playback.
-                            channel = animation + 0xB0
-                            write(animation + 0x4C, 0)
-                            write(channel + 0x28, 0)
-                            write(channel + 0x2C, -1)
-                            write(channel + 0x388, 0)
-                            write(channel + 0x38, 0x3F800000)
-                            write(channel + 0x78, 0x40800000)
-                            write(channel + 0x98, 0xDB6000)
-                            write(0xDB6000, 0xDB6100)
-                            write(0xDB6100, 1)
+                            channel = set_clip()
                             write(mover + 0x448, 0x3C7250)
                             assert word(0x3C7250 + 0xAC) == 0x17A688
                             write(0x3AED5C, 0xDB0000)
