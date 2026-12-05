@@ -120,6 +120,8 @@ The second-frame geometry command looks up key 0xEB9, allocates and inserts a 20
 
 The bounded second-frame replay now finishes geometry classification (97 more dispatches), queues six auxiliary and environment jobs, and runs the populated primary draw to the late virtual call. It byte-checks 54 original CPU copies into the initialized command arena; the ring advances from 44/50 to 44/81. The modeled DMA completion and pending render jobs keep this at a CPU-side verification boundary.
 
+The populated second-frame primary callback now returns to the original outer frame after 127 byte-verified CPU copies. The original secondary and UI callbacks then publish the framebuffer job and frame marker. The bounded replay reaches the outer frame wait at 0x29A380 with consumer 44 and producer 91.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
