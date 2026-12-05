@@ -455,3 +455,11 @@ The overlay readiness control now runs the original initializer and animation up
 With an empty waypoint queue and stale mirror +0xe8=362, disabled lateral probes leave the mirror unread. With the steering flag enabled, both original probes read 362 from +0xe8 and use it as the source. Both fail, and the tested update leaves its primary tracker and the empty queue intact. The secondary mirror remains 361.
 
 The controlled vehicle contact now enters through the original actor-list caller and uses a single enabled vehicle. The original list-building controls exclude actor kind -1, include kind -2, and include kind -3 at the tested stage 3 after excluding it at stage 2. The replay follows the kind -2 actor's native contact, movement-state change and tracker reseed.
+
+### Active actor self-reference and cached campaign IDs
+
+The context actor has a separate original vehicle-contact producer. It rejects the controlled point outside the XZ footprint and the point above the vertical overlap. The edge and height boundaries are accepted. When the context actor is also the reset reference, starting at the impact dispatch allows its existing +0xe8 to supply the fallback. The replay observes primary results 0, 362 and 361 for those supplied fallback values, with secondary 362 initially absent.
+
+Starting the same actor update earlier changes the outcome. With initial +0xe8=361 and primary 362, the on-foot path at 0x1684a8 writes 362 into +0xe8. Its failed temporary move leaves +0xec at 362 as well. The later impact reaction runs the original reset yet leaves all three IDs at 362. This distinguishes a reset being reached from successful recovery. Qwen4 predicted that the absent secondary ID would resolve and suppress the fallback. The replay observes the fallback's effect in all three cases.
+
+In the cutscene dispatch control, the actor and camera start with live ID 361. Campaign ID 11 preserves its lookup. ID 8 retires that cell, but both the actor primary tracker and the published camera ID still hold 361 after slot reservation. The next frame reaches phase-2 cleanup with the camera ID still cached. Qwen4 correctly identified that the publisher reads the valid tracker flag and stored ID without consulting residency.
