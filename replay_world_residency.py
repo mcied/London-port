@@ -148,6 +148,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
     visited = set()
     texture_table = 0x940000
     pool_backing = 0x960000
+    active_payload = transfer
     models = []
     instance_counts = []
     first_cell_model_counts = []
@@ -290,8 +291,8 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             for _ in range(count):
                 assert head != 0
                 record = word(head)
-                raw_offset = struct.unpack_from("<I", transfer, record - BUFFER + 0x60)[0]
-                assert transfer[raw_offset:raw_offset + 6] == b"model\0"
+                raw_offset = struct.unpack_from("<I", active_payload, record - BUFFER + 0x60)[0]
+                assert active_payload[raw_offset:raw_offset + 6] == b"model\0"
                 wrapper = word(record + 0x60)
                 assert wrapper in models and wrapper == word(BUFFER + raw_offset + 0xC)
                 assert word(wrapper + 0x10) == BUFFER + raw_offset + 0x10
@@ -322,7 +323,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                 record = get("s1")
                 obj = get("a0")
                 offset = record - BUFFER + 0x20
-                assert bytes(uc.mem_read(obj + 0x20, 64)) == transfer[offset:offset+64]
+                assert bytes(uc.mem_read(obj + 0x20, 64)) == active_payload[offset:offset+64]
                 assert bytes(uc.mem_read(record + 0x20, 64)) == identity
                 transform_copies += 1
             put(pc=get("ra"))  # vector transform boundary
@@ -592,6 +593,28 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             write(actor + 0x288, tracker)
             for offset in (tracker + 0x24, subject + 0x34, subject + 0x114):
                 write(offset, 0x3C8DE8)
+            def replay_spawn(ident):
+                origin_y = xyz(owner + 0xB0)[1]
+                actor_y, subject_y = (struct.unpack("<f", struct.pack("<f", origin_y + height))[0]
+                                      for height in (75, 300))
+                run(0x2991A8, 0x196AD8)
+                assert get("s4") == actor and get("s5") == owner + 0xB0 and get("s6") == ident
+                # Skip orientation normalization and two transform notifications.
+                run(0x196B5C, 0x196B68)
+                assert word(actor + 0xE8) == word(actor + 0xEC) == ident
+                run(0x196C10, 0x196C44)
+                assert word(tracker + 0x20) == ident and xyz(tracker + 0x10)[1] == actor_y
+                put(sp=STACK)
+                run(0x299278, 0x2992B0, s6=0x3B0000, s2=STACK + 0x10, fp=0x3B0000)
+                assert xyz(STACK + 0x10)[1] == subject_y
+                # Resume after the subject state reset; its dispatch table is supplied.
+                run(0x2992B8, 0x2992F8)
+                assert word(subject + 0x30) == word(subject + 0x110) == ident
+                assert xyz(subject + 0x100)[1] == subject_y
+                run(0x1395EC, 0x1395FC, s2=subject, s3=subject + 0xF0)
+                call(0x213988, a0=subject)
+                assert word(0x38CED4) == ident
+
             # Verify actual US disc startup records before using controlled IDs.
             chunk = 0xCA6000
             mission_cases = (
@@ -628,6 +651,93 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     assert checksum_passes[-1] == (mission_checksum, mission_checksum)
                     assert word(owner + 0x98) == mission_buffer and word(owner + 0xA0) == mission_size
                     assert bytes(cpu.mem_read(mission_buffer, mission_size)) == mission
+                    # Enter with the callback's whole-file pointer and byte count.
+                    run(0x299610, 0x2738F8, s0=0x3B0000)
+                    for ordinal, (index, expected_cell) in enumerate(expected_spawns):
+                        if ordinal:
+                            run(0x274188, 0x2738F8)
+                        spawn = get("s5")
+                        assert mission_buffer <= spawn <= mission_buffer + mission_size - 0x80
+                        assert bytes(cpu.mem_read(spawn, 8)) == b"startup\0" and word(spawn + 0xC) == index
+                        run(0x2738F8, 0x274188)
+                        owner_slot = owner + 0xB0 + index*0x70
+                        assert bytes(cpu.mem_read(owner_slot, 0x70)) == bytes(cpu.mem_read(spawn + 0x10, 0x70))
+                        assert word(owner_slot + 0x68) == expected_cell
+                    put(sp=STACK)
+                    # Give the real startup owner to the normal state-4 update.
+                    startup_ram = bytes(cpu.mem_read(0x100000, 0xD00000))
+                    startup_cpu = cpu.context_save()
+                    startup_lanes = high_lanes.copy()
+                    prior_request = dict(request)
+                    before_startup = len(sends)
+                    write(0x3A9A14, 0x23)
+                    write(0x3AE33C, 1)
+                    write(0x3AAF68, 4)
+                    write(0x3AAF6C, 0)
+                    call(0x2970D8, a0=0)
+                    current_cell = word(owner + 0x118)
+                    assert word(0x3A4348) == current_cell == expected_spawns[0][1]
+                    assert len(sends) == before_startup
+                    call(0x2970D8, a0=0)
+                    group_offset = map_cells + (current_cell - word(map_base + 4))*10 + 4
+                    expected_group = int.from_bytes(cpu.mem_read(group_offset, 2), "little")
+                    print("Mission", mission_number, "cell", current_cell, "map group", expected_group, "request", request["path"])
+                    assert len(sends) == before_startup + 1
+                    assert request["path"] == f"bigfiles\\{expected_group}.big"
+                    group_desc, message_size = sends[-1]
+                    group_reply = word(group_desc + 0x60)
+                    group_sector = word(group_desc + 0x64)
+                    group_size = word(group_desc + 0x68)
+                    group_buffer = word(group_desc + 0x6C)
+                    group_checksum = word(group_desc + 0x70)
+                    group_slot = request["user"]
+                    assert message_size == 0x70 and word(group_desc + 0x78) == group_slot
+                    assert group_slot == SLOT and group_buffer == BUFFER
+                    assert word(group_slot + 4) == 4 and word(ARRAY + 360*4) == 0
+                    disc.seek(PACK + group_sector*2048)
+                    group_payload = disc.read(group_size)
+                    if pfs_iop:
+                        worker.deliver(group_desc, group_reply)
+                    else:
+                        cpu.mem_write(group_buffer, group_payload)
+                        write(group_reply + 0x40, 0)
+                        write(group_reply + 0x44, 0)
+                    call(0x2A1F60)
+                    assert checksum_passes[-1] == (group_checksum, group_checksum)
+                    assert bytes(cpu.mem_read(group_buffer, group_size)) == group_payload
+                    assert word(group_slot + 4) == 5 and word(group_slot + 0xC) == group_buffer
+                    run(0x2701E8, 0x27032C, s1=group_slot, s6=1)
+                    assert word(group_slot + 4) == 6 and word(group_slot + 0x18) == group_size
+                    active_payload = group_payload
+                    observed = (publications, allocated, models, instance_counts, first_cell_model_counts)
+                    lengths = [len(seq) for seq in observed]
+                    prior_pool, prior_copies = pool_backing, transform_copies
+                    cell_order, pos = [], 0
+                    while pos < group_size:
+                        tag, length, cell = struct.unpack_from("<8sII", group_payload, pos)
+                        if tag == b"fileEnd\0":
+                            cell_order.append(cell)
+                        pos += length + 16
+                    assert pos == group_size and current_cell in cell_order
+                    for offset in range(0, len(cell_order), 2):
+                        run(0x2701E8, 0x270330, s1=group_slot, s6=1)
+                        assert publications[lengths[0]:] == cell_order[:offset + 2]
+                    assert word(group_slot + 4) == 9 and word(group_slot + 0x18) == 0
+                    for cell in cell_order:
+                        call(0x206688, a0=cell)
+                        assert get("v0") and word(get("v0")) == cell
+                    replay_spawn(current_cell)
+                    print("Published", len(cell_order), "cells from mission group", expected_group)
+                    for seq, original_len in zip(observed, lengths):
+                        del seq[original_len:]
+                    pool_backing, transform_copies = prior_pool, prior_copies
+                    active_payload = transfer
+                    cpu.mem_write(0x100000, startup_ram)
+                    cpu.context_restore(startup_cpu)
+                    high_lanes[:] = startup_lanes
+                    del sends[before_startup:]
+                    request.clear()
+                    request.update(prior_request)
                     pos, spawns = 0, []
                     while pos < len(mission):
                         tag, payload_size, index = struct.unpack_from("<8sII", mission, pos)
@@ -659,23 +769,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                 write(owner + 0x114, owner_flag)
                 write(owner + 0x118, ident)
                 cpu.mem_write(owner + 0xB0, struct.pack("<4f", *origin, 1))
-                run(0x2991A8, 0x196AD8)
-                assert get("s4") == actor and get("s5") == owner + 0xB0 and get("s6") == ident
-                # Skip orientation normalization and two transform notifications.
-                run(0x196B5C, 0x196B68)
-                assert word(actor + 0xE8) == word(actor + 0xEC) == ident
-                run(0x196C10, 0x196C44)
-                assert word(tracker + 0x20) == ident and xyz(tracker + 0x10)[1] == 2575
-                put(sp=STACK)
-                run(0x299278, 0x2992B0, s6=0x3B0000, s2=STACK + 0x10, fp=0x3B0000)
-                assert xyz(STACK + 0x10)[1] == 2800
-                # Resume after the subject state reset; its dispatch table is supplied.
-                run(0x2992B8, 0x2992F8)
-                assert word(subject + 0x30) == word(subject + 0x110) == ident
-                assert xyz(subject + 0x100)[1] == 2800
-                run(0x1395EC, 0x1395FC, s2=subject, s3=subject + 0xF0)
-                call(0x213988, a0=subject)
-                assert word(0x38CED4) == ident
+                replay_spawn(ident)
             print("Startup owner IDs 360 and 361 reached the gameplay reader through character and subject trackers")
             for flag, ident in ((0, 361), (1, 0), (1, 0xFFFFFFFF)):
                 write(subject + 0x130, flag)
