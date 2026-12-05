@@ -116,6 +116,8 @@ The next frame begins in the same guest memory and reaches 0x279748 after origin
 
 The second frame scans eight original object slots, processes the held analog packet, updates the actor, and enters the primary camera. A private guest-memory fork reaches populated material classification using original pool constructors on supplied backing. The original VU path updates 130 vector W components. Each matches an independent maximum-absolute-coordinate calculation, and all other reference-bank bytes match. The next boundary is geometry command 0x20DD88.
 
+The second-frame geometry command looks up key 0xEB9, allocates and inserts a 20-byte object on a miss, and returns that object on a repeated lookup. The original builder then returns to its caller with one linked command and verified owner links. The queue remains drained at 44/44 and the protected source copy matches. Pool allocations and device replies use bounded fixture backing. The next boundary is the geometry caller at 0x209EBC.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
