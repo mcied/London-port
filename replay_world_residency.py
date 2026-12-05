@@ -349,7 +349,8 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
         elif pc == 0x29DDB0 and get("ra") == 0x2A6B04:
             assert get("a0") == 64 and 0 < get("a1") < 0x20000
             put(v0=0xCB0000, pc=get("ra"))  # aligned mission payload backing
-        elif pc in (0x13C608, 0x13C60C, 0x13C76C, 0x13C788, 0x13CCE0, 0x13CCE8):
+        elif pc in (0x13C608, 0x13C60C, 0x13C76C, 0x13C788, 0x13CCE0, 0x13CCE8,
+                    0x13D488, 0x13D520, 0x13D524, 0x1CD450, 0x1CD454, 0x1CDD1C):
             # R5900 MIN.S/MAX.S in the car camera, with finite replay operands.
             ins = word(pc)
             assert ins >> 21 == 0x230 and ins & 63 in (0x28, 0x29)
@@ -2780,7 +2781,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     camera_groups = [1, 2, 183, 6, 57, 3, 94, 93]
                     published_by_group = {}
 
-                    def publish_requested_group(i, desired):
+                    def receive_requested_group(i, desired):
                         nonlocal active_payload, active_buffer
                         group_slot = SLOT + i*0x1C
                         assert request["user"] == group_slot
@@ -2802,6 +2803,10 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         call(0x2A1F60)
                         assert checksum_passes[-1] == (sum3, sum3) and word(group_slot + 4) == 5
                         assert bytes(cpu.mem_read(buf3, size3)) == active_payload
+                        return group_slot, size3
+
+                    def publish_requested_group(i, desired):
+                        group_slot, size3 = receive_requested_group(i, desired)
                         order, pos = [], 0
                         while pos < size3:
                             tag, length, cell = struct.unpack_from("<8sII", active_payload, pos)
@@ -2996,11 +3001,34 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     def dispatch_frame():
                         run(0x29A188, 0x29A1A0, sp=STACK, s6=0x3B0000, s5=0x3A0000, s2=0)
 
-                    # Seed the active camera tracker through its original setter and publisher.
+                    def default_camera_tick(expected_reads, expected_active, expected_id):
+                        reads = []
+                        copied = []
+                        def observe_tail(_uc, pc, _size, _data):
+                            if pc in (0x139504, 0x13953C):
+                                reads.append((get("a0"), get("v0")))
+                            elif pc == 0x1395FC:
+                                copied.append(word(subject + 0x150))
+                        watch = cpu.hook_add(UC_HOOK_CODE, observe_tail, begin=0x139504, end=0x1395FC)
+                        try:
+                            run(0x139140, 0x13A940, a0=subject, sp=STACK, ra=RETURN)
+                            assert get("a0") == default_mode and get("a1") == subject
+                            run(0x13A940, RETURN)
+                        finally:
+                            cpu.hook_del(watch)
+                        assert reads == [(cell, word(ARRAY + cell*4)) for cell in expected_reads]
+                        assert copied == ([expected_id] if len(expected_reads) == 2 else [])
+                        assert word(subject + 0x130) == expected_active
+                        call(0x213988, a0=subject)
+                        assert word(subject + 0x150) == word(0x38CED4) == expected_id
+
+                    # Render the resident base cell before the campaign unloads its group.
+                    assert word(subject) == 1 and word(subject + 0x1B0) == default_mode
+                    assert word(subject + 0x2C0) == 0 and word(ARRAY + 361*4)
                     cpu.mem_write(points, struct.pack("<4f", *source_pos, 1))
-                    call(0x1C1FB8, a0=subject + 0x130, a1=points, a2=361)
-                    call(0x213988, a0=subject)
-                    assert word(0x38CED4) == 361 and word(ARRAY + 361*4)
+                    cpu.mem_write(subject + 0xE0, bytes(cpu.mem_read(points, 16)))
+                    call(0x1C1FB8, a0=subject + 0x10, a1=points, a2=361)
+                    default_camera_tick([361, 361], 1, 361)
                     overlay = 0xC83500
                     write(0x392520, overlay)
                     write(0x392704, 0)
@@ -3042,6 +3070,12 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                             assert word(ARRAY + actor_cell*4) == live_entries[actor_cell]
                             dispatch_frame()
                             assert word(SLOT) == 0xFFFF and word(SLOT + 4) == 10
+                            # The failed base lookup skips the output copy. The active
+                            # camera can publish the previous rendered cell on later ticks.
+                            for _ in range(2):
+                                default_camera_tick([361], 1, 361)
+                            assert word(subject + 0x110) == 361
+                            print("Two active default camera ticks retained the rendered ID after cell 361 retired.")
                         else:
                             assert all(word(ARRAY + cell*4) == obj for cell, obj in live_entries.items())
                         assert word(0x3AAFF0) == 2
@@ -3208,18 +3242,9 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     cpu.mem_write(subject + 0xE0, bytes(cpu.mem_read(points, 16)))
                     for base_cell, expected_camera_id in ((361, 0xFFFFFFFF), (actor_cell, actor_cell)):
                         call(0x1C1FB8, a0=subject + 0x10, a1=points, a2=base_cell)
-                        reads = []
-                        def observe_lookup(_uc, _pc, _size, _data):
-                            reads.append(get("a0"))
-                        watch = cpu.hook_add(UC_HOOK_CODE, observe_lookup, begin=0x206688, end=0x206688)
-                        run(0x139140, 0x13A940, a0=subject, sp=STACK, ra=RETURN)
-                        assert get("a0") == default_mode and get("a1") == subject
-                        run(0x13A940, RETURN)
-                        cpu.hook_del(watch)
+                        expected_reads = [361] if base_cell == 361 else [actor_cell, actor_cell]
+                        default_camera_tick(expected_reads, int(base_cell == actor_cell), expected_camera_id)
                         assert word(subject + 0x110) == base_cell
-                        assert reads == ([361] if base_cell == 361 else [actor_cell, actor_cell]), reads
-                        call(0x213988, a0=subject)
-                        assert word(subject + 0x150) == word(0x38CED4) == expected_camera_id
                         assert word(actor + 0xE8) == word(tracker + 0x20) == 361
                     print(f"Default camera rejected retired 361 and republished its own resident source {actor_cell}")
                     print("Phase 4 skipped camera publication while held; the release control republished retired cell 361")
@@ -3284,6 +3309,14 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                                 for offset in (0x170, 0x180, 0x198, 0x1A8):
                                     write(subject + offset, 0)
                                 building_camera = True
+                                if model_name != b"DDBUS":
+                                    # Initialize the regular camera's 64 angular samples using the
+                                    # original allocation sequence and its live input registers.
+                                    entry_regs = cpu.context_save()
+                                    run(0x1402C0, 0x14038C, v0=0x35DE58, v1=0x35DE60, a1=0x360000,
+                                        a0=8, t0=64, t4=8)
+                                    cpu.context_restore(entry_regs)
+                                    assert word(0x35DE58) == 64 and word(0x35DE5C)
                                 run(get("pc"), 0x13B3B0)
                                 assert (get("a0"), get("a1"), get("a2")) == (mode, subject, 1)
                                 run(0x13B3B0, 0x1C1F80)
@@ -3305,6 +3338,13 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                                 run(0x13BA50, 0x139A14)
                                 named = model_name == b"DDBUS"
                                 assert word(0x35DE2C) == int(named) and word(subject + 0x30) == 362
+                                if not named:
+                                    # Control dynamic traffic independently of resident cell geometry.
+                                    write(0x3AED5C, 0xD88000)
+                                    cpu.mem_write(0xD88000, bytes(34 * 0x100))
+                                    write(subject + 0x150, 362)
+                                    write(0x38CED4, 362)
+                                    assert word(subject + 0x130) == 1 and word(ARRAY + 362 * 4)
                                 run(0x139140, 0x13C5A8, a0=subject, sp=STACK, ra=RETURN)
                                 if named:
                                     # Keep the same missing vehicle ID and vary only the
@@ -3335,11 +3375,159 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                                 assert get("a1") == subject + 0x10
                                 run(0x1C1F80, 0x1C20B8)
                                 lookup_id = source_id
+                            move_target = get("a0")
+                            pre_move = bytes(cpu.mem_read(move_target, 0x30))
+                            rendered_before = word(subject + 0x150)
                             run(0x1C20B8, 0x206688)
                             assert get("a0") == lookup_id
                             run(0x206688, get("ra"))
                             assert get("v0") == word(ARRAY + lookup_id * 4)
                             assert bool(get("v0")) == (lookup_id in (362, actor_cell))
+                            if dimension > 1000.0:
+                                move_return = 0x1C23D0
+                            else:
+                                move_return = 0x13C8C0 if named else 0x13CDF0
+                            run(get("pc"), move_return)
+                            assert get("v0") == int(lookup_id != 361)
+                            if lookup_id == 361:
+                                assert bytes(cpu.mem_read(move_target, 0x30)) == pre_move
+                            if dimension > 1000.0:
+                                if lookup_id == 361:
+                                    run(move_return, 0x1380AC)
+                                    assert word(subject + 0x64) == 1
+                                    run(0x1380AC, 0x1390B4)  # Restore base and retry the smoothed position.
+                                    assert word(subject + 0x30) == 361 and word(subject + 0x64) == 1
+                                    run(0x1390B4, RETURN)
+                                    assert word(subject + 0x110) == 361
+                                    assert word(subject + 0x150) == rendered_before
+                                else:
+                                    run(move_return, 0x1CD530)  # Resident target enters collision processing.
+                                    assert get("a1") == subject + 0x10
+                            elif named:
+                                assert move_target == subject + 0x10
+                                run(move_return, 0x13C8CC)  # Copy the base even when movement failed.
+                                assert word(subject + 0x30) == word(subject + 0x110) == lookup_id
+                                run(0x13C8CC, RETURN)
+                                expected_rendered = rendered_before if lookup_id == 361 else lookup_id
+                                assert word(subject + 0x150) == expected_rendered
+                            else:
+                                assert move_target == get("sp") + 0xA0
+                                assert word(move_target + 0x20) == lookup_id
+                                assert word(subject + 0x30) == word(subject + 0x110) == 362
+                                assert word(subject + 0x150) == rendered_before
+                                run(move_return, 0x13D734)
+                                assert get("s2") == subject + 0x10 and get("a1") == move_target
+                                run(0x13D734, 0x13D744)
+                                assert word(subject + 0x30) == lookup_id
+                                run(0x13D744, 0x13D74C)
+                                assert get("v0") == int(lookup_id != 361)
+                                run(0x13D74C, 0x13D758)
+                                assert word(subject + 0x30) == word(subject + 0x110) == lookup_id
+                                assert word(subject + 0x150) == word(0x38CED4) == 362
+                                run(0x13D758, 0x1394FC)
+                                assert get("a0") == lookup_id
+                                if lookup_id == 361:
+                                    run(0x1394FC, 0x139548)  # The failed base lookup skips publication.
+                                    rendered_id = 362
+                                else:
+                                    run(0x1394FC, 0x139534)
+                                    assert get("a0") == lookup_id and word(subject + 0x150) == 362
+                                    run(0x139534, 0x1395F4)
+                                    run(0x1395F4, 0x1C1FF8)
+                                    assert (get("a0"), get("a1")) == (subject + 0x130, subject + 0xF0)
+                                    rendered_id = lookup_id
+                                run(get("pc"), RETURN)
+                                assert word(subject + 0x150) == rendered_id and word(0x38CED4) == 362
+                                run(0x213988, 0x2139FC, a0=subject, sp=STACK, ra=RETURN)
+                                assert get("v0") == rendered_id and word(0x38CED4) == 362
+                                run(0x2139FC, RETURN)
+                                assert get("v0") == word(0x38CED4) == rendered_id
+                                # The scheduler calls the reader again, then uses its return.
+                                run(0x2710E0, 0x213988, sp=STACK, ra=RETURN)
+                                assert get("ra") == 0x271308
+                                run(0x213988, 0x271308)
+                                assert get("v0") == word(0x38CED4) == rendered_id
+                                assert word(0x3A4330) == 1 and word(0x3A9A00) == 0
+                                branch_regs = cpu.context_save()
+                                branch_lanes = high_lanes.copy()
+                                branch_ram = bytes(cpu.mem_read(0x100000, 0xD00000))
+                                run(0x271308, 0x26F1E0)
+                                assert (get("ra"), get("a0"), get("a1")) == (0x2715D0, 1, 361)
+                                cpu.mem_write(0x100000, branch_ram)
+                                cpu.context_restore(branch_regs)
+                                high_lanes[:] = branch_lanes
+                                del branch_ram
+                                # With active streaming and gameplay, the same reader return
+                                # chooses a different resident group through the disc map.
+                                write(0x3A4330, 2)
+                                write(0x3A9A00, 2)
+                                run(0x271308, 0x26F1E0)
+                                selected = 3 if rendered_id == actor_cell else 2
+                                assert (get("ra"), get("a0"), get("a1")) == (0x271524, selected, rendered_id)
+                                assert cell_group(rendered_id) == selected
+                                run(0x26F1E0, 0x26FA54)
+                                assert word(word(get("sp") + 0x24C)) == selected
+                                assert word(get("sp") + 0x220) == 0x7FFFFFFF
+                                priority = {word(SLOT + 28*i) & 0xFFFF: SLOT + 28*i + 8 for i in range(8)}
+                                assert word(priority[selected]) == 0x80000000
+                                run(0x26FA54, 0x26FB08)
+                                assert word(priority[selected]) == 0x7FFFFFFF
+                                other_group = 2 if selected == 3 else 3
+                                assert word(priority[other_group]) != 0x7FFFFFFF
+                                # Retirement edits objects in the group buffers outside the main RAM snapshot.
+                                group_arena = bytes(cpu.mem_read(arena, 0x800000))
+                                ee_scratch = bytes(cpu.mem_read(0x70000000, 0x4000))
+                                send_count, prior_request = len(sends), request.copy()
+                                old_group, slot_index, score, cell_count = (
+                                    (2, 1, -245, 17) if selected == 3 else (94, 6, -4, 10)
+                                )
+                                victim_slot = SLOT + 0x1C * slot_index
+                                removed = published_by_group[old_group]
+                                assert len(removed) == cell_count and all(word(ARRAY + cell*4) for cell in removed)
+                                assert word(victim_slot) == old_group and word(victim_slot + 4) == 9
+                                run(0x26FB08, 0x2703E8)
+                                assert get("a0") == victim_slot
+                                run(0x2703E8, 0x26E050)
+                                assert (get("a0"), get("a1") & 0xFFFFFFFF) == (1, score & 0xFFFFFFFF)
+                                assert word(victim_slot) == 0 and word(victim_slot + 4) == 0
+                                assert all(word(ARRAY + cell*4) == 0 for cell in removed)
+                                run(0x26E050, RETURN)
+                                assert len(sends) == send_count + 1 and request["path"] == r"bigfiles\1.big"
+                                assert request["user"] == victim_slot and request["callback"] == 0x26DEB8
+                                assert word(victim_slot) == 1 and word(victim_slot + 4) == 4
+                                assert (word(0x3A4334), word(0x3A4338), word(0x3A4340)) == (1, 0, 100)
+                                assert word(ARRAY + rendered_id*4) and word(SLOT + 4) == 10
+                                prior_payload, prior_buffer = active_payload, active_buffer
+                                prior_copies = transform_copies
+                                observations = (*observed2, callbacks, checksum_passes)
+                                prior_lengths = [len(seq) for seq in observations]
+                                group_slot, byte_count = receive_requested_group(slot_index, 1)
+                                assert group_slot == victim_slot and active_payload == transfer
+                                assert byte_count == len(transfer) == 523952
+                                assert callbacks[prior_lengths[-2]:] == [(active_buffer, byte_count, victim_slot)]
+                                assert checksum_passes[prior_lengths[-1]:] == [(0x66BDBE6E, 0x66BDBE6E)]
+                                assert word(victim_slot + 4) == 5 and word(0x3A4334) == 0xFFFFFFFF
+                                assert word(ARRAY + 361*4) == word(ARRAY + 360*4) == 0
+                                call(0x2701B0)
+                                assert word(victim_slot + 4) == 6 and word(victim_slot + 0x14) == active_buffer
+                                assert word(victim_slot + 0x18) == byte_count
+                                run(0x2701B0, 0x2702A4, sp=STACK, ra=RETURN)
+                                first_object = get("s0")
+                                assert word(first_object) == 361 and get("v0") == ARRAY + 361*4
+                                assert word(ARRAY + 361*4) == 0
+                                run(0x2702A4, 0x1F64D0)  # The delay slot publishes the reconstructed cell.
+                                assert word(ARRAY + 361*4) == first_object and word(ARRAY + 360*4) == 0
+                                assert word(subject + 0x150) == word(0x38CED4) == rendered_id
+                                for seq, previous_length in zip(observations, prior_lengths):
+                                    del seq[previous_length:]
+                                active_payload, active_buffer = prior_payload, prior_buffer
+                                transform_copies = prior_copies
+                                cpu.mem_write(arena, group_arena)
+                                cpu.mem_write(0x70000000, ee_scratch)
+                                del group_arena, ee_scratch
+                                del sends[send_count:]
+                                request.clear()
+                                request.update(prior_request)
                             pool_backing = vehicle_pool
                             cpu.mem_write(0x100000, mode_ram)
                             cpu.context_restore(mode_regs)
@@ -3358,6 +3546,11 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         cpu.context_restore(mode_regs)
                         high_lanes[:] = mode_lanes
                         del mode_ram
+                    print("Missing vehicle camera moves preserved rendered cell 398. DDBUS recovery rendered 362.")
+                    print("Active streaming gave group 3 or 2 top priority. Startup used group 1 in both cases.")
+                    print("Both replacement slots verified group 1 and published cell 361 before cell 360.")
+                    print("Both streaming steps requested group 1. Camera cell 398 retired group 2, and 362 retired group 94.")
+                    print("Regular vehicle tick rendered 398 or retained 362. The gameplay reader then stored the rendered ID.")
                     print("DDBUS update recovered cell 362 from the vehicle pose only with an invalid tracker")
                     print("First vehicle tick looked up the updated vehicle ID or the preserved camera ID by mode")
                     print("Attached mode entry copied vehicle cell 362 at 1000; above 1000 it preserved the initial cell")
