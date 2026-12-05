@@ -3518,6 +3518,45 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                                 run(0x2702A4, 0x1F64D0)  # The delay slot publishes the reconstructed cell.
                                 assert word(ARRAY + 361*4) == first_object and word(ARRAY + 360*4) == 0
                                 assert word(subject + 0x150) == word(0x38CED4) == rendered_id
+                                # A completed read leaves -1 while the original parser is still publishing.
+                                order = published_by_group[1]
+                                run(0x1F64D0, RETURN)
+                                assert publications[prior_lengths[0]:] == order[:2] == [361, 360]
+                                assert word(0x3A4334) == 0xFFFFFFFF and word(victim_slot + 4) == 6
+                                next_group, next_index = (9, 2) if selected == 3 else (8, 7)
+                                next_slot = SLOT + 0x1C * next_index
+                                pending_writes = []
+                                def observe_pending(_uc, _access, _addr, _size, value, _data):
+                                    pending_writes.append((get("pc"), value & 0xFFFFFFFF))
+                                watch = cpu.hook_add(UC_HOOK_MEM_WRITE, observe_pending,
+                                                     begin=0x3A4334, end=0x3A4334)
+                                try:
+                                    run(0x2710E0, 0x271504, sp=STACK, ra=RETURN)
+                                    assert get("v0") & 0xFFFFFFFF == 0xFFFFFFFF
+                                    run(0x271504, 0x26F1E0)
+                                    assert (get("a0"), get("a1")) == (selected, rendered_id)
+                                    run(0x26F1E0, 0x2703E8)
+                                    assert get("a0") == next_slot
+                                    run(0x2703E8, 0x26E050)
+                                    assert get("a0") == next_group
+                                    run(0x26E050, RETURN)
+                                    assert request["path"] == rf"bigfiles\{next_group}.big" and request["user"] == next_slot
+                                    assert word(next_slot) == next_group and word(next_slot + 4) == 4
+                                    assert publications[prior_lengths[0]:] == order[:4]
+                                    # Leave this second reply outstanding. The positive ID bypasses
+                                    # ranking, but the original end-of-frame parser keeps running.
+                                    assert len(order) == 23
+                                    for count in range(4, len(order), 2):
+                                        run(0x2710E0, 0x271504, sp=STACK, ra=RETURN)
+                                        assert get("v0") == next_group
+                                        run(0x271504, 0x27161C)
+                                        run(0x27161C, RETURN)
+                                        assert publications[prior_lengths[0]:] == order[:count + 2]
+                                finally:
+                                    cpu.hook_del(watch)
+                                assert pending_writes == [(0x26E174, next_group)]
+                                assert len(sends) == send_count + 2 and word(0x3A4334) == next_group
+                                assert word(victim_slot + 4) == 9 and word(next_slot + 4) == 4
                                 for seq, previous_length in zip(observations, prior_lengths):
                                     del seq[previous_length:]
                                 active_payload, active_buffer = prior_payload, prior_buffer
@@ -3548,6 +3587,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         del mode_ram
                     print("Missing vehicle camera moves preserved rendered cell 398. DDBUS recovery rendered 362.")
                     print("Active streaming gave group 3 or 2 top priority. Startup used group 1 in both cases.")
+                    print("Group 1 finished all 23 cell publications while the next group request remained outstanding.")
                     print("Both replacement slots verified group 1 and published cell 361 before cell 360.")
                     print("Both streaming steps requested group 1. Camera cell 398 retired group 2, and 362 retired group 94.")
                     print("Regular vehicle tick rendered 398 or retained 362. The gameplay reader then stored the rendered ID.")
