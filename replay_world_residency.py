@@ -2327,6 +2327,13 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                                 assert word(mover + 0x1CC) == 0 and word(hit_object + 0x20) == 361
                                 assert word(hit_object + 0x50) == embedded
                                 assert word(mover + 0xE8) == word(mover + 0xEC) == word(collision + 0x20) == cell
+                                if cell == 0:
+                                    # The ordinary frame uses a literal -1 guard.
+                                    run(0x17AFB0, 0x17AFB4)
+                                    write(mover + 0x74, 0)
+                                    write(mover + 0x130, 1)
+                                    run(0x17B170, 0x17B1A4, s2=mover, sp=STACK)
+                                    assert word(mover + 0xE8) == word(mover + 0xEC) == word(collision + 0x20) == 0
                             continue
                         if refresh:
                             # The on-foot actor update first copies the primary ID into
