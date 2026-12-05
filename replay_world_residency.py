@@ -34,7 +34,7 @@ def replay(iso, inputs):
 
     with iso.open("rb") as disc:
         disc.seek(PACK)
-        header = disc.read(0x40000)
+        header = disc.read(0x50000)
         count = struct.unpack_from("<I", header, 0x190)[0]
         groups = 0x198
         records = groups + count * 0x74
@@ -44,7 +44,7 @@ def replay(iso, inputs):
             if header[p : p + 12] == b"big\0bigfiles"
         ]
         first, last, offset = struct.unpack_from("<III", header, group + 0x68)
-        size, sector, _ = struct.unpack_from("<III", header, records + offset)
+        size, sector, checksum = struct.unpack_from("<III", header, records + offset)
         assert (
             first == 1
             and last >= first
@@ -52,6 +52,21 @@ def replay(iso, inputs):
         )
         disc.seek(PACK + sector * 2048)
         transfer = disc.read(size)
+        # Named-file directory leaf for bigfiles/groups.dat (SCUS-97133).
+        leaf = 0x41DFA
+        assert header[leaf + 15 : leaf + 22] == b"groups\x09"
+        gs = int.from_bytes(header[leaf : leaf + 3], "little")
+        length, group_check = struct.unpack_from("<II", header, leaf + 7)
+        disc.seek(PACK + gs * 2048)
+        metadata = disc.read(length)
+        from functools import reduce
+        from operator import xor
+
+        assert (
+            reduce(xor, (x for (x,) in struct.iter_unpack("<I", metadata)), length)
+            == group_check
+        )
+        assert metadata[:4] == b"BIG\0"
     c360, c361 = blobs["cell_360.bin"], blobs["cell_361.bin"]
     assert transfer.startswith(c361 + c360)
     vertices = lambda b, p: [b[i : i + 16] for i in range(p, p + 64, 16)]
@@ -60,8 +75,30 @@ def replay(iso, inputs):
     assert vertices(c360, 0x70) == vertices(c361, 0x20)[::-1]
 
     cpu = Uc(UC_ARCH_MIPS, UC_MODE_MIPS64 | UC_MODE_LITTLE_ENDIAN)
+    cpu.ctl_set_cpu_model(reg.UC_CPU_MIPS64_MIPS64R2_GENERIC)
     cpu.mem_map(0x100000, 0xD00000)
     cpu.mem_write(0x100000, blobs["SCUS_971.33"][0x1000 : 0x1000 + 0x2D9464])
+
+    # Lower R5900 LQ/SQ stack spills to LD/SD on this scalar path. Native execution
+    # preserves branch delay semantics, including a restore in a taken branch.
+    elf = blobs["SCUS_971.33"]
+    section_header = struct.unpack_from("<I", elf, 0x20)[0]
+    text_offset, text_size = struct.unpack_from("<II", elf, section_header + 40 + 16)
+    text = bytearray(elf[text_offset : text_offset + text_size])
+    for pos in range(0, len(text) - 3, 4):
+        ins = struct.unpack_from("<I", text, pos)[0]
+        opcode = ins >> 26
+        if opcode in (0x1E, 0x1F) and (ins >> 21) & 31 == 29:
+            struct.pack_into(
+                "<I",
+                text,
+                pos,
+                (ins & 0x3FFFFFF) | ((0x37 if opcode == 0x1E else 0x3F) << 26),
+            )
+        elif ins & 0xFC0007FF == 0x18 and (ins >> 11) & 31:
+            # The executed paths consume rd (32-bit index products) only.
+            struct.pack_into("<I", text, pos, 0x70000002 | (ins & 0x03FFF800))
+    cpu.mem_write(0x100000, bytes(text))
 
     def get(name):
         return cpu.reg_read(getattr(reg, "UC_MIPS_REG_" + name.upper()))
@@ -74,7 +111,7 @@ def replay(iso, inputs):
         return int.from_bytes(cpu.mem_read(p, 4), "little")
 
     def write(p, value):
-        cpu.mem_write(p, struct.pack("<I", value))
+        cpu.mem_write(p, struct.pack("<I", value & 0xFFFFFFFF))
 
     def string(p):
         return bytes(cpu.mem_read(p, 128)).split(b"\0", 1)[0]
@@ -85,13 +122,16 @@ def replay(iso, inputs):
         nonlocal stop
         stop = end
         put(**args)
-        cpu.emu_start(start, 0, count=50000)
+        cpu.emu_start(start, 0, count=1500000)
         assert get("pc") == end, (hex(start), hex(get("pc")), hex(end))
 
     def call(start, **args):
         run(start, RETURN, ra=RETURN, **args)
 
+    descriptor, reply, pak_header = 0x880000, 0x884000, 0x890000
     request = {}
+    sends = []
+    checksum_passes = []
     visited = set()
 
     def hook(uc, pc, _size, _):
@@ -99,28 +139,13 @@ def replay(iso, inputs):
             uc.emu_stop()
             return
         visited.add(pc)
-        code = word(pc)
-        op = code >> 26
         # EE quadword saves/restores: only low 32-bit scalar register lanes are live here.
-        if op in (0x1E, 0x1F):
-            index = reg.UC_MIPS_REG_0 + ((code >> 16) & 31)
-            address = (
-                uc.reg_read(reg.UC_MIPS_REG_0 + ((code >> 21) & 31))
-                + struct.unpack("<h", struct.pack("<H", code & 65535))[0]
-            )
-            if op == 0x1F:
-                write(address, uc.reg_read(index))
-            else:
-                uc.reg_write(index, word(address))
-            put(pc=pc + 4)
-        elif pc == 0x26E100:  # EE mult s1,s0,v0 also writes rd
-            put(s1=get("s0") * get("v0"), pc=pc + 4)
-        elif pc == 0x312688:
+        if pc == 0x312688:
             assert string(get("a1")) == b"bigfiles\\%d.big"
             path = string(get("a1")) % get("a2")
             uc.mem_write(get("a0"), path + b"\0")
             put(v0=len(path), pc=get("ra"))
-        elif pc == 0x2A69C8:  # async request accepted; no transfer yet
+        elif pc == 0x2A69C8:  # observe the original submission wrapper
             request.update(
                 path=string(get("a0")).decode(),
                 buffer=get("a1"),
@@ -128,12 +153,25 @@ def replay(iso, inputs):
                 callback=get("a3"),
                 user=get("t0"),
             )
-            put(v0=1, pc=get("ra"))
+        elif pc in (0x331440, 0x32EFC8):  # RPC idle; cache maintenance
+            put(v0=0, pc=get("ra"))
+        elif pc == 0x331250:
+            sends.append((get("a3"), get("t0")))
+            put(v0=0, pc=get("ra"))
+        elif pc == 0x2A2198:
+            checksum_passes.append((get("a3") & 0xFFFFFFFF, get("v1") & 0xFFFFFFFF))
+        elif pc == 0x26DEE0:  # EE ei; interrupt state is outside this replay
+            put(pc=pc + 4)
         elif pc == 0x29DED8:
             assert get("a0") == 512 * 4
             put(v0=ARRAY, pc=get("ra"))
         elif pc == 0x205308:  # authored allocator backing
             put(v0=OBJECT, pc=get("ra"))
+        elif pc == 0x312D30:
+            put(v0=len(string(get("a0"))), pc=get("ra"))
+        elif pc == 0x312C1C:
+            uc.mem_write(get("a0"), string(get("a1")) + b"\0")
+            put(v0=get("a0"), pc=get("ra"))
         elif pc == 0x312AD8:  # equality is all this caller uses
             put(v0=int(string(get("a0")) != string(get("a1"))), pc=get("ra"))
         elif pc == 0x274420 and string(get("s2")) != b"fileEnd":
@@ -156,6 +194,24 @@ def replay(iso, inputs):
         ARRAY + 4 * 360, 0xB40100
     )  # neighboring cell already resident in this control
     write(0x3A44B4, BUFFER)
+    map_base = 0x900000
+    cpu.mem_write(map_base, metadata)
+    run(0x26DD14, 0x26DD94, t3=map_base, a1=word(map_base + 0xC))
+    assert word(0x3A44BC) == map_base
+    map_cells = word(0x3A44C4)
+    for ident in (360, 361, 362):
+        pos = map_cells + (ident - word(map_base + 4)) * 10
+        x, z, group_id = struct.unpack("<hhH", cpu.mem_read(pos, 6))
+        print("map cell", ident, "group", group_id, "position", x * 32, z * 32)
+        write(0x3A4348, ident)
+        run(0x271564, 0x26F1E0, v0=0x3A0000, s5=0x3A0000)
+        assert (
+            get("a0"),
+            get("a1"),
+            get("a2") & 0xFFFFFFFF,
+            get("t0") & 0xFFFFFFFF,
+        ) == (group_id, ident, (x * 32) & 0xFFFFFFFF, (z * 32) & 0xFFFFFFFF)
+    write(0x3A4348, 361)
 
     def observe(label):
         call(0x206688, a0=361)
@@ -167,7 +223,18 @@ def replay(iso, inputs):
         return resident
 
     assert observe("absent") == 0
-    call(0x26E050, a0=first, a1=0)
+    # Distinct EE submission and IOP reply rings. A -6 reply status marks a free entry.
+    write(0x3ACC0C, 16)
+    write(0x3AD030, descriptor)
+    write(0x3AD034, reply)
+    write(0x3ACEFC, pak_header)
+    cpu.mem_write(pak_header, header)
+    write(0x3ACF00, pak_header + groups)
+    for p in range(groups, records, 0x74):
+        write(pak_header + p + 0x70, pak_header + records + word(pak_header + p + 0x70))
+    for index in range(64):
+        write(reply + index * 128 + 0x44, -6)
+    run(0x271564, 0x2715D0, v0=0x3A0000, s5=0x3A0000)
     assert request == dict(
         path="bigfiles\\1.big",
         buffer=BUFFER,
@@ -176,9 +243,32 @@ def replay(iso, inputs):
         user=SLOT,
     )
     assert word(SLOT + 4) == 4 and observe("request accepted") == 0
+    assert sends == [(descriptor, 0x70)]
+    assert [word(descriptor + k) for k in (0x64, 0x68, 0x6C, 0x70, 0x74, 0x78)] == [
+        sector,
+        size,
+        BUFFER,
+        checksum,
+        request["callback"],
+        SLOT,
+    ]
+    assert word(reply + 0x44) == 0xFFFFFFFE
+    # A duplicate group request and a completion poll while busy must have no effect.
+    call(0x26E050, a0=first, a1=0)
+    call(0x2A1F60)
+    assert len(sends) == 1 and word(SLOT + 4) == 4 and observe("busy poll") == 0
     cpu.mem_write(BUFFER, transfer)
     # Device completion and its two arguments are supplied, not a PS2 device simulation.
-    run(request["callback"], 0x26DED8, a0=BUFFER, a1=size, a2=SLOT)
+    write(reply + 0x40, 0)  # no trailing bytes in reply record
+    write(reply + 0x44, 0)  # supplied IOP completion
+    call(0x2A1F60)
+    assert checksum_passes == [(checksum, checksum)] and checksum == 0x66BDBE6E
+    assert word(descriptor + 0x74) == 0 and word(reply + 0x44) == 0xFFFFFFFA
+    assert word(SLOT + 0xC) == BUFFER and word(SLOT + 0x10) == size
+    print(
+        f"EE completion dispatched, checksum={checksum:#010x}, callback cleared, reply slot free"
+    )
+    assert word(0x3AD03C) == 0
     assert word(SLOT + 4) == 5 and observe("completion callback") == 0
     run(0x2701E8, 0x27032C, s1=SLOT, s6=1)
     assert word(SLOT + 4) == 6 and observe("pending parse") == 0
@@ -189,6 +279,16 @@ def replay(iso, inputs):
     run(0x2704E0, 0x270504, v1=0x390000, s0=OBJECT)
     assert observe("retirement store") == 0
     assert {
+        0x2715C8,
+        0x26FF40,
+        0x2A1474,
+        0x2A2998,
+        0x2A29EC,
+        0x2A2A00,
+        0x2A2198,
+        0x2A22B0,
+        0x2A22C0,
+        0x2A22D0,
         0x26E128,
         0x26E170,
         0x26DEC4,
