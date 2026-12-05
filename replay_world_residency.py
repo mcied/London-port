@@ -134,6 +134,9 @@ def replay(iso, inputs, retry_control=False, cold_pair=False):
     checksum_passes = []
     callbacks = []
     visited = set()
+    models = []
+    instance_counts = []
+    first_cell_model_counts = []
     allocated = []
     publications = []
 
@@ -170,6 +173,27 @@ def replay(iso, inputs, retry_control=False, cold_pair=False):
         elif pc == 0x29DED8:
             assert get("a0") == 512 * 4
             put(v0=ARRAY, pc=get("ra"))
+        elif pc == 0x1F98B0:
+            assert get("a0") == 0x18
+            models.append(0x860000 + len(models) * 0x20)
+            put(v0=models[-1], pc=get("ra"))
+        elif pc == 0x270278:
+            head = word(get("sp"))
+            count = word(get("sp") + 8)
+            first_cell_models = 0
+            for _ in range(count):
+                assert head != 0
+                record = word(head)
+                raw_offset = struct.unpack_from("<I", transfer, record - BUFFER + 0x60)[0]
+                assert transfer[raw_offset:raw_offset + 6] == b"model\0"
+                wrapper = word(record + 0x60)
+                assert wrapper in models and wrapper == word(BUFFER + raw_offset + 0xC)
+                assert word(wrapper + 0x10) == BUFFER + raw_offset + 0x10
+                first_cell_models += raw_offset < len(c361)
+                head = word(head + 4)
+            assert head == 0
+            instance_counts.append(count)
+            first_cell_model_counts.append(first_cell_models)
         elif pc == 0x205308:  # authored allocator backing
             assert get("a0") == 0x88
             allocated.append(OBJECT + len(allocated) * 0x100)
@@ -181,8 +205,8 @@ def replay(iso, inputs, retry_control=False, cold_pair=False):
             put(v0=get("a0"), pc=get("ra"))
         elif pc == 0x312AD8:  # equality is all this caller uses
             put(v0=int(string(get("a0")) != string(get("a1"))), pc=get("ra"))
-        elif pc == 0x274420 and string(get("s2")) in (b"image16", b"model"):
-            # Skip the texture and model constructors.
+        elif pc == 0x274420 and string(get("s2")) == b"image16":
+            # Skip texture registration.
             # Resume the original chunk-size accounting and advance.
             put(pc=0x274B38)
         elif pc == 0x2702AC:
@@ -190,11 +214,14 @@ def replay(iso, inputs, retry_control=False, cold_pair=False):
             ident = word(obj)
             assert word(ARRAY + ident * 4) == obj
             publications.append(ident)
-        elif pc in (0x274BA0, 0x2059A0):
+        elif pc == 0x2059A0:  # higher-level scene object construction
             put(pc=get("ra"))
 
     cpu.hook_add(UC_HOOK_CODE, hook)
     put(sp=STACK)
+    call(0x1FBA38, a1=0x870000)
+    write(0x3F1748 + 0x14, 0x870000)
+    write(0x3F1748 + 0xC, 0)
     # Enter after the header allocation. Poison storage to verify the original zero loop.
     write(0x3A44BC, 0x830000)
     write(0x830008, 512 - 0x80)
@@ -311,6 +338,8 @@ def replay(iso, inputs, retry_control=False, cold_pair=False):
         # Empty optional post-publication registries for this control.
         write(0x3A3538, 0x850000)
         run(0x2701E8, 0x270330, s1=SLOT, s6=1)
+        assert instance_counts == [36, 55] and first_cell_model_counts == [36, 16]
+        assert word(0x3F1748 + 0xC) == 0
         assert publications == [361, 360]
         assert word(SLOT + 0x14) == BUFFER + len(c361) + len(c360)
         assert word(SLOT + 0x18) == size - len(c361) - len(c360)
