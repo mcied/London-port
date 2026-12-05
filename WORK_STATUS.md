@@ -118,6 +118,8 @@ The second frame scans eight original object slots, processes the held analog pa
 
 The second-frame geometry command looks up key 0xEB9, allocates and inserts a 20-byte object on a miss, and returns that object on a repeated lookup. The original builder then returns to its caller with one linked command and verified owner links. The queue remains drained at 44/44 and the protected source copy matches. Pool allocations and device replies use bounded fixture backing. The next boundary is the geometry caller at 0x209EBC.
 
+The bounded second-frame replay now finishes geometry classification (97 more dispatches), queues six auxiliary and environment jobs, and runs the populated primary draw to the late virtual call. It byte-checks 54 original CPU copies into the initialized command arena; the ring advances from 44/50 to 44/81. The modeled DMA completion and pending render jobs keep this at a CPU-side verification boundary.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
