@@ -802,6 +802,57 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             write(actor + 0x288, tracker)
             for offset in (tracker + 0x24, subject + 0x34, subject + 0x114):
                 write(offset, 0x3C8DE8)
+            # Actor waypoint consumption first seeds actor+0xe8 and then writes
+            # the traced cell in a branch delay slot for both queue lengths.
+            run(0x17E648, 0x29DE98, a0=1, a1=0xFFFF, sp=STACK, ra=RETURN)
+            assert word(0x368FF4) == 2500
+            for source, destination, direction in ((360, 361, 1), (361, 360, -1)):
+                origin = tuple(c + direction*4*n for c, n in zip(center, unit))
+                axis = max(range(3), key=lambda k: abs(unit[k]))
+                start_ground = (origin[0], origin[1] - 75, origin[2])
+                for count, distance, accepted in ((1, 12, True), (2, 49, True),
+                                                   (2, 50, False), (1, 51, False)):
+                    goal = list(origin)
+                    goal[axis] -= math.copysign(distance, direction*unit[axis])
+                    end_ground = (goal[0], goal[1] - 75, goal[2])
+                    write(actor + 0x54, 1)
+                    write(actor + 0xE8, 0xFFFFFFFF)
+                    write(actor + 0x860, count)
+                    write(actor + 0x864, count)
+                    cpu.mem_write(actor + 0x540, struct.pack("<4f", *start_ground, source))
+                    cpu.mem_write(actor + 0x550, struct.pack("<4f", *end_ground, destination))
+                    cpu.mem_write(actor + 0x330, struct.pack("<4f", *end_ground, 1))
+                    write(actor + 0x74, 1)
+                    write(actor + 0x6C, 0)
+                    run(0x1B19D8, 0x1B1A54, a0=actor, sp=STACK, ra=RETURN)
+                    run(0x1B25C4, 0x1B26EC)
+                    if accepted:
+                        assert word(actor + 0xE8) == word(tracker + 0x20) == destination
+                        assert all(abs(x - y) < 0.004 for x, y in zip(xyz(tracker + 0x10), goal))
+                        # Camera mode entry obtains the actor and transform from
+                        # gameplay context. Poison the mirror ID to distinguish
+                        # reading the actor tracker from reading actor+0xe8.
+                        mode, transform = 0xC99000, 0xC9A000
+                        write(actor + 0x2C, transform)
+                        cpu.mem_write(transform + 0xA0, struct.pack("<4f", *goal, 1))
+                        write(actor + 0xE8, source)
+                        run(0x143650, 0x143760, a0=mode, a1=subject, a2=1, sp=STACK, ra=RETURN)
+                        assert word(mode + 0x64) == actor
+                        assert word(subject + 0x30) == word(subject + 0x110) == destination
+                        assert word(actor + 0xE8) == source
+                        put(sp=STACK)
+                        write(subject + 0x2C0, 0)
+                        cpu.mem_write(subject + 0xE0, struct.pack("<4f", goal[0] + 16, *goal[1:], 1))
+                        call(0x29A4C8, a0=0)
+                        call(0x213988, a0=subject)
+                        assert word(subject + 0x150) == word(0x38CED4) == destination
+                        write(actor + 0xE8, destination)
+                        if count == 2:
+                            assert cpu.mem_read(actor + 0x540, 16) == cpu.mem_read(actor + 0x550, 16)
+                    else:
+                        assert word(actor + 0xE8) == 0xFFFFFFFF
+                    assert word(actor + 0x860) == word(actor + 0x864) == count - int(accepted)
+            put(sp=STACK)
             def replay_spawn(ident):
                 origin_y = xyz(owner + 0xB0)[1]
                 actor_y, subject_y = (struct.unpack("<f", struct.pack("<f", origin_y + height))[0]
