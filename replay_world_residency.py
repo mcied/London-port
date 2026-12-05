@@ -2781,7 +2781,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     camera_groups = [1, 2, 183, 6, 57, 3, 94, 93]
                     published_by_group = {}
 
-                    def publish_requested_group(i, desired):
+                    def receive_requested_group(i, desired):
                         nonlocal active_payload, active_buffer
                         group_slot = SLOT + i*0x1C
                         assert request["user"] == group_slot
@@ -2803,6 +2803,10 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         call(0x2A1F60)
                         assert checksum_passes[-1] == (sum3, sum3) and word(group_slot + 4) == 5
                         assert bytes(cpu.mem_read(buf3, size3)) == active_payload
+                        return group_slot, size3
+
+                    def publish_requested_group(i, desired):
+                        group_slot, size3 = receive_requested_group(i, desired)
                         order, pos = [], 0
                         while pos < size3:
                             tag, length, cell = struct.unpack_from("<8sII", active_payload, pos)
@@ -2997,11 +3001,34 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     def dispatch_frame():
                         run(0x29A188, 0x29A1A0, sp=STACK, s6=0x3B0000, s5=0x3A0000, s2=0)
 
-                    # Seed the active camera tracker through its original setter and publisher.
+                    def default_camera_tick(expected_reads, expected_active, expected_id):
+                        reads = []
+                        copied = []
+                        def observe_tail(_uc, pc, _size, _data):
+                            if pc in (0x139504, 0x13953C):
+                                reads.append((get("a0"), get("v0")))
+                            elif pc == 0x1395FC:
+                                copied.append(word(subject + 0x150))
+                        watch = cpu.hook_add(UC_HOOK_CODE, observe_tail, begin=0x139504, end=0x1395FC)
+                        try:
+                            run(0x139140, 0x13A940, a0=subject, sp=STACK, ra=RETURN)
+                            assert get("a0") == default_mode and get("a1") == subject
+                            run(0x13A940, RETURN)
+                        finally:
+                            cpu.hook_del(watch)
+                        assert reads == [(cell, word(ARRAY + cell*4)) for cell in expected_reads]
+                        assert copied == ([expected_id] if len(expected_reads) == 2 else [])
+                        assert word(subject + 0x130) == expected_active
+                        call(0x213988, a0=subject)
+                        assert word(subject + 0x150) == word(0x38CED4) == expected_id
+
+                    # Render the resident base cell before the campaign unloads its group.
+                    assert word(subject) == 1 and word(subject + 0x1B0) == default_mode
+                    assert word(subject + 0x2C0) == 0 and word(ARRAY + 361*4)
                     cpu.mem_write(points, struct.pack("<4f", *source_pos, 1))
-                    call(0x1C1FB8, a0=subject + 0x130, a1=points, a2=361)
-                    call(0x213988, a0=subject)
-                    assert word(0x38CED4) == 361 and word(ARRAY + 361*4)
+                    cpu.mem_write(subject + 0xE0, bytes(cpu.mem_read(points, 16)))
+                    call(0x1C1FB8, a0=subject + 0x10, a1=points, a2=361)
+                    default_camera_tick([361, 361], 1, 361)
                     overlay = 0xC83500
                     write(0x392520, overlay)
                     write(0x392704, 0)
@@ -3043,6 +3070,12 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                             assert word(ARRAY + actor_cell*4) == live_entries[actor_cell]
                             dispatch_frame()
                             assert word(SLOT) == 0xFFFF and word(SLOT + 4) == 10
+                            # The failed base lookup skips the output copy. The active
+                            # camera can publish the previous rendered cell on later ticks.
+                            for _ in range(2):
+                                default_camera_tick([361], 1, 361)
+                            assert word(subject + 0x110) == 361
+                            print("Two active default camera ticks retained the rendered ID after cell 361 retired.")
                         else:
                             assert all(word(ARRAY + cell*4) == obj for cell, obj in live_entries.items())
                         assert word(0x3AAFF0) == 2
@@ -3209,18 +3242,9 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     cpu.mem_write(subject + 0xE0, bytes(cpu.mem_read(points, 16)))
                     for base_cell, expected_camera_id in ((361, 0xFFFFFFFF), (actor_cell, actor_cell)):
                         call(0x1C1FB8, a0=subject + 0x10, a1=points, a2=base_cell)
-                        reads = []
-                        def observe_lookup(_uc, _pc, _size, _data):
-                            reads.append(get("a0"))
-                        watch = cpu.hook_add(UC_HOOK_CODE, observe_lookup, begin=0x206688, end=0x206688)
-                        run(0x139140, 0x13A940, a0=subject, sp=STACK, ra=RETURN)
-                        assert get("a0") == default_mode and get("a1") == subject
-                        run(0x13A940, RETURN)
-                        cpu.hook_del(watch)
+                        expected_reads = [361] if base_cell == 361 else [actor_cell, actor_cell]
+                        default_camera_tick(expected_reads, int(base_cell == actor_cell), expected_camera_id)
                         assert word(subject + 0x110) == base_cell
-                        assert reads == ([361] if base_cell == 361 else [actor_cell, actor_cell]), reads
-                        call(0x213988, a0=subject)
-                        assert word(subject + 0x150) == word(0x38CED4) == expected_camera_id
                         assert word(actor + 0xE8) == word(tracker + 0x20) == 361
                     print(f"Default camera rejected retired 361 and republished its own resident source {actor_cell}")
                     print("Phase 4 skipped camera publication while held; the release control republished retired cell 361")
@@ -3473,6 +3497,31 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                                 assert word(victim_slot) == 1 and word(victim_slot + 4) == 4
                                 assert (word(0x3A4334), word(0x3A4338), word(0x3A4340)) == (1, 0, 100)
                                 assert word(ARRAY + rendered_id*4) and word(SLOT + 4) == 10
+                                prior_payload, prior_buffer = active_payload, active_buffer
+                                prior_copies = transform_copies
+                                observations = (*observed2, callbacks, checksum_passes)
+                                prior_lengths = [len(seq) for seq in observations]
+                                group_slot, byte_count = receive_requested_group(slot_index, 1)
+                                assert group_slot == victim_slot and active_payload == transfer
+                                assert byte_count == len(transfer) == 523952
+                                assert callbacks[prior_lengths[-2]:] == [(active_buffer, byte_count, victim_slot)]
+                                assert checksum_passes[prior_lengths[-1]:] == [(0x66BDBE6E, 0x66BDBE6E)]
+                                assert word(victim_slot + 4) == 5 and word(0x3A4334) == 0xFFFFFFFF
+                                assert word(ARRAY + 361*4) == word(ARRAY + 360*4) == 0
+                                call(0x2701B0)
+                                assert word(victim_slot + 4) == 6 and word(victim_slot + 0x14) == active_buffer
+                                assert word(victim_slot + 0x18) == byte_count
+                                run(0x2701B0, 0x2702A4, sp=STACK, ra=RETURN)
+                                first_object = get("s0")
+                                assert word(first_object) == 361 and get("v0") == ARRAY + 361*4
+                                assert word(ARRAY + 361*4) == 0
+                                run(0x2702A4, 0x1F64D0)  # The delay slot publishes the reconstructed cell.
+                                assert word(ARRAY + 361*4) == first_object and word(ARRAY + 360*4) == 0
+                                assert word(subject + 0x150) == word(0x38CED4) == rendered_id
+                                for seq, previous_length in zip(observations, prior_lengths):
+                                    del seq[previous_length:]
+                                active_payload, active_buffer = prior_payload, prior_buffer
+                                transform_copies = prior_copies
                                 cpu.mem_write(arena, group_arena)
                                 cpu.mem_write(0x70000000, ee_scratch)
                                 del group_arena, ee_scratch
@@ -3499,6 +3548,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         del mode_ram
                     print("Missing vehicle camera moves preserved rendered cell 398. DDBUS recovery rendered 362.")
                     print("Active streaming gave group 3 or 2 top priority. Startup used group 1 in both cases.")
+                    print("Both replacement slots verified group 1 and published cell 361 before cell 360.")
                     print("Both streaming steps requested group 1. Camera cell 398 retired group 2, and 362 retired group 94.")
                     print("Regular vehicle tick rendered 398 or retained 362. The gameplay reader then stored the rendered ID.")
                     print("DDBUS update recovered cell 362 from the vehicle pose only with an invalid tracker")
