@@ -80,6 +80,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
     cpu = Uc(UC_ARCH_MIPS, UC_MODE_MIPS64 | UC_MODE_LITTLE_ENDIAN)
     cpu.ctl_set_cpu_model(reg.UC_CPU_MIPS64_MIPS64R2_GENERIC)
     cpu.mem_map(0x100000, 0xD00000)
+    cpu.mem_map(0x70000000, 0x4000)  # EE scratchpad used by cell retirement
     cpu.mem_write(0x100000, blobs["SCUS_971.33"][0x1000 : 0x1000 + 0x2D9464])
 
     # Lower R5900 LQ/SQ stack spills to LD/SD on this scalar path. Native execution
@@ -163,6 +164,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
     pool_backing = 0x960000
     building_camera = False
     active_payload = transfer
+    active_buffer = BUFFER
     models = []
     instance_counts = []
     first_cell_model_counts = []
@@ -321,11 +323,11 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             for _ in range(count):
                 assert head != 0
                 record = word(head)
-                raw_offset = struct.unpack_from("<I", active_payload, record - BUFFER + 0x60)[0]
+                raw_offset = struct.unpack_from("<I", active_payload, record - active_buffer + 0x60)[0]
                 assert active_payload[raw_offset:raw_offset + 6] == b"model\0"
                 wrapper = word(record + 0x60)
-                assert wrapper in models and wrapper == word(BUFFER + raw_offset + 0xC)
-                assert word(wrapper + 0x10) == BUFFER + raw_offset + 0x10
+                assert wrapper in models and wrapper == word(active_buffer + raw_offset + 0xC)
+                assert word(wrapper + 0x10) == active_buffer + raw_offset + 0x10
                 first_cell_models += raw_offset < len(c361)
                 head = word(head + 4)
             assert head == 0
@@ -335,8 +337,10 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             assert get("a0") == 0x88
             allocated.append(OBJECT + len(allocated) * 0x100)
             put(v0=allocated[-1], pc=get("ra"))
-        elif pc == 0x3118E4 and pfs_iop and get("a2") == 48:
-            assert get("a1") == reply and get("a0") == BUFFER + size - 48
+        elif pc == 0x3118E4 and pfs_iop and get("a2") == 48 and get("ra") == 0x2A200C:
+            active_desc = word(0x3AD030) + get("s1")
+            assert get("a1") == word(active_desc + 0x60)
+            assert get("a0") == word(active_desc + 0x6C) + word(active_desc + 0x68) - 48
             uc.mem_write(get("a0"), bytes(uc.mem_read(get("a1"), 48)))
             put(v0=get("a0"), pc=get("ra"))
         elif pc == 0x3129C4:  # strcat: select the original scalar terminator scan.
@@ -352,7 +356,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             if get("ra") == 0x205B90:
                 record = get("s1")
                 obj = get("a0")
-                offset = record - BUFFER + 0x20
+                offset = record - active_buffer + 0x20
                 assert bytes(uc.mem_read(obj + 0x20, 64)) == active_payload[offset:offset+64]
                 assert bytes(uc.mem_read(record + 0x20, 64)) == identity
                 transform_copies += 1
@@ -1290,6 +1294,104 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                 assert request["user"] == SLOT + 0x1C and word(SLOT + 4) == 9
                 assert word(ARRAY + 360 * 4) and word(ARRAY + 361 * 4)
                 print(f"Current cell {current_cell} selects group {next_group} with group 1 resident")
+                if current_cell == 361:
+                    # Restart from group 1 alone and request the second slot
+                    # through the live camera path, with a stale startup cell.
+                    cpu.mem_write(0x100000, saved_ram)
+                    cpu.context_restore(saved_cpu)
+                    high_lanes[:] = saved_lanes
+                    del sends[before:]
+                    request.clear()
+                    write(0x3A442C, 1)
+                    write(0x3A4330, 2)
+                    write(0x3AE33C, 1)
+                    write(0x3A9A00, 2)
+                    write(0x3A4348, 360)
+                    seam = word(word(ARRAY + 361*4) + 4)
+                    while seam and word(seam + 4) != 362:
+                        seam = word(seam + 0xC)
+                    assert seam
+                    verts = [xyz(seam + 0x10 + j*16) for j in range(4)]
+                    mid = tuple(sum(v)/4 for v in zip(*verts))
+                    call(0x206350, a0=seam, a1=361, a2=plane, a3=n_addr)
+                    normal2 = xyz(n_addr)
+                    for j, side in enumerate((4, -4)):
+                        point = tuple(c + side*n for c, n in zip(mid, normal2))
+                        cpu.mem_write(points + j*16, struct.pack("<4f", *point, 1))
+                    call(0x1C1FB8, a0=subject + 0x10, a1=points, a2=361)
+                    write(subject + 0x2C0, 0)
+                    cpu.mem_write(subject + 0xE0, bytes(cpu.mem_read(points + 16, 16)))
+                    call(0x29A4C8, a0=0)
+                    run(0x2710E0, 0x26F1E0, sp=STACK, ra=RETURN)
+                    assert word(0x38CED4) == get("a1") == 361 and word(0x3A4348) == 360
+                    run(0x26F1E0, 0x2701B0)
+                    assert len(sends) == before + 1 and request["path"] == "bigfiles\\2.big"
+                    slot2 = request["user"]
+                    desc, rpc_size = sends[-1]
+                    buf = word(desc + 0x6C)
+                    assert rpc_size == 0x70 and buf == BUFFER + 0x80000
+                    reply2, sector2, size2, sum2 = (word(desc + n) for n in (0x60, 0x64, 0x68, 0x70))
+                    with iso.open("rb") as disc:
+                        disc.seek(PACK + sector2*2048)
+                        group2 = disc.read(size2)
+                    assert size2 == 521520 and sum2 == 0x7D974B76
+                    assert word(ARRAY + 362*4) == 0
+                    group1_entries = {cell: word(ARRAY + cell*4) for cell in expected}
+                    def cross_group(expected_id):
+                        call(0x1C1FB8, a0=probe, a1=points, a2=361)
+                        initial = bytes(cpu.mem_read(probe, 0x30))
+                        call(0x1C20B8, a0=probe, a1=probe, a2=points + 16)
+                        assert word(probe + 0x20) == expected_id
+                        if expected_id == 361:
+                            assert bytes(cpu.mem_read(probe, 0x30)) == initial and get("v0") == 0
+                        else:
+                            assert get("v0") == 1
+                        call(0x1C1FB8, a0=subject + 0x10, a1=points, a2=361)
+                        write(subject + 0x2C0, 1)
+                        write(subject + 0x464, 100)
+                        write(subject + 0x468, 0)
+                        write(subject + 0x46C, 0x3F800000)
+                        write(0x35D708, 1)
+                        write(0x3741FC, 0)
+                        pose = xyz(points + 16)
+                        cpu.mem_write(subject + 0x300, struct.pack("<3f", *pose))
+                        cpu.mem_write(subject + 0x30C, struct.pack("<3f", pose[0] + 16, *pose[1:]))
+                        call(0x29A4C8, a0=0)
+                        call(0x213988, a0=subject)
+                        assert xyz(target + 0xB0) == pose and word(0x38CED4) == expected_id
+                    cross_group(361)
+                    if pfs_iop:
+                        worker.deliver(desc, reply2)
+                    else:
+                        cpu.mem_write(buf, group2)
+                        write(reply2 + 0x40, 0)
+                        write(reply2 + 0x44, 0)
+                    call(0x2A1F60)
+                    assert bytes(cpu.mem_read(buf, size2)) == group2
+                    assert checksum_passes[-1] == (sum2, sum2) and word(slot2 + 4) == 5
+                    cross_group(361)
+                    run(0x2701E8, 0x27032C, s1=slot2, s6=1)
+                    observed2 = (publications, allocated, models, instance_counts, first_cell_model_counts)
+                    lengths2 = [len(seq) for seq in observed2]
+                    pool2, copies2 = pool_backing, transform_copies
+                    active_payload, active_buffer = group2, buf
+                    for update in range(9):
+                        run(0x2701E8, 0x270330, s1=slot2, s6=1)
+                        cross_group(361 if update == 0 else 362)
+                    assert word(slot2 + 4) == word(SLOT + 4) == 9
+                    added = publications[lengths2[0]:]
+                    assert len(added) == 17 and added[:4] == [364, 572, 363, 362]
+                    assert all(word(ARRAY + cell*4) for cell in expected + added)
+                    call(0x2703E8, a0=slot2)
+                    assert get("v0") == 1 and word(slot2) == 0
+                    assert all(word(ARRAY + cell*4) == 0 for cell in added)
+                    assert all(word(ARRAY + cell*4) == obj for cell, obj in group1_entries.items())
+                    cross_group(361)
+                    print("361 -> 362 opened on the second group-2 update and closed after group-2 retirement")
+                    for seq, original_len in zip(observed2, lengths2):
+                        del seq[original_len:]
+                    pool_backing, transform_copies = pool2, copies2
+                    active_payload, active_buffer = transfer, BUFFER
             cpu.mem_write(0x100000, saved_ram)
             cpu.context_restore(saved_cpu)
             high_lanes[:] = saved_lanes
