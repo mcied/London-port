@@ -2781,7 +2781,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     camera_groups = [1, 2, 183, 6, 57, 3, 94, 93]
                     published_by_group = {}
 
-                    def receive_requested_group(i, desired):
+                    def stage_requested_group(i, desired):
                         nonlocal active_payload, active_buffer
                         group_slot = SLOT + i*0x1C
                         assert request["user"] == group_slot
@@ -2800,9 +2800,13 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                             cpu.mem_write(buf3, active_payload)
                             write(reply3 + 0x40, 0)
                             write(reply3 + 0x44, 0)
+                        return group_slot, size3, sum3
+
+                    def receive_requested_group(i, desired):
+                        group_slot, size3, sum3 = stage_requested_group(i, desired)
                         call(0x2A1F60)
                         assert checksum_passes[-1] == (sum3, sum3) and word(group_slot + 4) == 5
-                        assert bytes(cpu.mem_read(buf3, size3)) == active_payload
+                        assert bytes(cpu.mem_read(active_buffer, size3)) == active_payload
                         return group_slot, size3
 
                     def publish_requested_group(i, desired):
@@ -3281,6 +3285,9 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         # Compare the two attached-mode entries. Both the threshold and
                         # actor slot are controlled; the indexed vehicle has its own ID.
                         vehicle_pool = pool_backing
+                        secondary_backing = 0x3000000
+                        secondary_backing_size = 0x500000
+                        cpu.mem_map(secondary_backing, secondary_backing_size)
                         for dimension, model_name in ((1000.0, b"REPLAY-CONTROL"), (1001.0, b"REPLAY-CONTROL"),
                                                       (1000.0, b"DDBUS")):
                             attached, vehicle, data = 0xD87000, 0xD80000, 0xD81000
@@ -3518,6 +3525,88 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                                 run(0x2702A4, 0x1F64D0)  # The delay slot publishes the reconstructed cell.
                                 assert word(ARRAY + 361*4) == first_object and word(ARRAY + 360*4) == 0
                                 assert word(subject + 0x150) == word(0x38CED4) == rendered_id
+                                # A completed read leaves -1 while the original parser is still publishing.
+                                order = published_by_group[1]
+                                run(0x1F64D0, RETURN)
+                                assert publications[prior_lengths[0]:] == order[:2] == [361, 360]
+                                assert word(0x3A4334) == 0xFFFFFFFF and word(victim_slot + 4) == 6
+                                next_group, next_index = (9, 2) if selected == 3 else (8, 7)
+                                next_slot = SLOT + 0x1C * next_index
+                                pending_writes = []
+                                def observe_pending(_uc, _access, _addr, _size, value, _data):
+                                    pending_writes.append((get("pc"), value & 0xFFFFFFFF))
+                                watch = cpu.hook_add(UC_HOOK_MEM_WRITE, observe_pending,
+                                                     begin=0x3A4334, end=0x3A4334)
+                                try:
+                                    run(0x2710E0, 0x271504, sp=STACK, ra=RETURN)
+                                    assert get("v0") & 0xFFFFFFFF == 0xFFFFFFFF
+                                    run(0x271504, 0x26F1E0)
+                                    assert (get("a0"), get("a1")) == (selected, rendered_id)
+                                    run(0x26F1E0, 0x2703E8)
+                                    assert get("a0") == next_slot
+                                    run(0x2703E8, 0x26E050)
+                                    assert get("a0") == next_group
+                                    run(0x26E050, RETURN)
+                                    assert request["path"] == rf"bigfiles\{next_group}.big" and request["user"] == next_slot
+                                    assert word(next_slot) == next_group and word(next_slot + 4) == 4
+                                    assert publications[prior_lengths[0]:] == order[:4]
+                                    # Leave this second reply outstanding. The positive ID bypasses
+                                    # ranking, but the original end-of-frame parser keeps running.
+                                    assert len(order) == 23
+                                    for count in range(4, len(order), 2):
+                                        run(0x2710E0, 0x271504, sp=STACK, ra=RETURN)
+                                        assert get("v0") == next_group
+                                        run(0x271504, 0x27161C)
+                                        run(0x27161C, RETURN)
+                                        assert publications[prior_lengths[0]:] == order[:count + 2]
+                                finally:
+                                    cpu.hook_del(watch)
+                                assert pending_writes == [(0x26E174, next_group)]
+                                assert len(sends) == send_count + 2 and word(0x3A4334) == next_group
+                                assert word(victim_slot + 4) == 9 and word(next_slot + 4) == 4
+                                # Deliver the second reply on the tick after group 1 becomes ready.
+                                _, next_size, next_checksum = stage_requested_group(next_index, next_group)
+                                assert word(0x3A4334) == next_group and word(next_slot + 4) == 4
+                                run(0x2710E0, 0x2A2328, sp=STACK, ra=RETURN)
+                                assert get("a0") == 1 and get("ra") == 0x271138
+                                run(0x2A2328, 0x26DEB8)
+                                assert (get("a0"), get("a1"), get("a2")) == (active_buffer, next_size, next_slot)
+                                assert checksum_passes[-1] == (next_checksum, next_checksum)
+                                assert word(0x3A4334) == next_group
+                                run(0x26DEB8, 0x271138)
+                                assert get("v0") == 0 and word(next_slot + 4) == 5
+                                assert word(0x3A4334) == 0xFFFFFFFF
+                                run(0x271138, 0x27118C)
+                                assert word(0x3A4334) == 0xFFFFFFFF
+                                run(0x27118C, 0x271504)
+                                assert get("v0") == word(0x3A4334) == 0
+                                run(0x271504, 0x26F1E0)
+                                assert (get("a0"), get("a1")) == (selected, rendered_id)
+                                if selected == 3:
+                                    third_slot = SLOT + 4 * 0x1C
+                                    run(0x26F1E0, 0x2703E8)
+                                    assert get("a0") == third_slot and word(third_slot) == 57
+                                    run(0x2703E8, 0x26E050)
+                                    assert get("a0") == 5 and word(third_slot) == 0
+                                    run(0x26E050, RETURN)
+                                    third_path, callback, pending, secondary = r"bigfiles\5.big", 0x26DEB8, 5, 0
+                                else:
+                                    third_slot = 0x3A45B8 + 4 * 0x1C
+                                    run(0x26F1E0, 0x26FEFC)  # All eight primary slots still occupied.
+                                    assert get("a1") == 8 and word(0x3A4334) == 0
+                                    # The retail boot initializes a separate texture streaming arena.
+                                    write(0x3A44B8, secondary_backing)
+                                    run(0x26FEFC, 0x26DEF0)
+                                    assert get("a0") == 17
+                                    run(0x26DEF0, RETURN)
+                                    third_path, callback, pending, secondary = r"tegfiles\17.teg", 0x26DE80, 0, 17
+                                    assert request["buffer"] == secondary_backing + 4 * 0x80000
+                                assert len(sends) == send_count + 3 and request["path"] == third_path
+                                assert request["callback"] == callback and request["user"] == third_slot
+                                assert word(third_slot + 4) == 4 and word(next_slot + 4) == 6
+                                assert word(next_slot + 0x14) == active_buffer and word(next_slot + 0x18) == next_size
+                                assert (word(0x3A4334), word(0x3A4338)) == (pending, secondary)
+                                assert publications[prior_lengths[0]:] == order
                                 for seq, previous_length in zip(observations, prior_lengths):
                                     del seq[previous_length:]
                                 active_payload, active_buffer = prior_payload, prior_buffer
@@ -3546,8 +3635,11 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         cpu.context_restore(mode_regs)
                         high_lanes[:] = mode_lanes
                         del mode_ram
+                        cpu.mem_unmap(secondary_backing, secondary_backing_size)
                     print("Missing vehicle camera moves preserved rendered cell 398. DDBUS recovery rendered 362.")
                     print("Active streaming gave group 3 or 2 top priority. Startup used group 1 in both cases.")
+                    print("The next reply released the primary guard. Cell 398 requested group 5, and 362 requested texture archive 17.")
+                    print("Group 1 finished all 23 cell publications while the next group request remained outstanding.")
                     print("Both replacement slots verified group 1 and published cell 361 before cell 360.")
                     print("Both streaming steps requested group 1. Camera cell 398 retired group 2, and 362 retired group 94.")
                     print("Regular vehicle tick rendered 398 or retained 362. The gameplay reader then stored the rendered ID.")
