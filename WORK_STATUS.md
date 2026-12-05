@@ -419,3 +419,9 @@ For both tested mission transitions, the replay decodes the MTN9 field-of-view s
 In the same actor state, the original update at 0x17b170 bypasses reset for zero and retired positive ID 362. ID -1 takes the real reset path and restores 361. Re-entering camera mode then publishes 361. This checks the caller's exact sentinel and leaves the producer of that sentinel after a stale positive ID as a separate question.
 
 A controlled near-plane change from 4 to 8 reaches the original depth reader, while the tangent input stays at half the original field-of-view angle. Qwen4 predicted a narrower FOV and treated viewport fields as clipping distances. The original read addresses and register observations distinguish the clipping and angle paths.
+
+### A state-transition caller can reset a stale positive primary ID
+
+The linked-tracker update at 0x198774 was replayed with four trackers in the order established by the original constructor: two components, the actor's +0x894 tracker and the +0x288 primary as list owner and final member. With stale cells and a controlled collision result, all three auxiliary IDs become -1 while the primary stays 362.
+
+A separate branch inside the original state routine at 0x169218 can recover the primary directly. Starting before the actor-kind call at 0x16a244, both tested kinds reach 0x1702d8 from the call at 0x16a278 with the primary still set to retired cell 362. The kind test controls a write to the collision flags at +0x40. The original reseed then writes 361 into the existing primary tracker and both actor mirrors. Qwen4 correctly identified that both kinds reach the call, but labeled the collision flags as an actor mirror. The replay checks the primary ID at tracker +0x20 separately. Upstream gameplay conditions that select this state transition immediately after an unload remain under investigation.
