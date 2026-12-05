@@ -103,7 +103,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
         pc = 0x100000 + pos
         if scene and (0x102190 <= pc <= 0x102228 or 0x110EC0 <= pc <= 0x110EDC or
                       0x1110C8 <= pc <= 0x1110E8 or 0x1016CC <= pc <= 0x1016EC or 0x120B28 <= pc <= 0x120B68 or
-                      0x30D688 <= pc <= 0x30D6C8 or 0x30D770 <= pc <= 0x30D794 or
+                      0x30D658 <= pc <= 0x30D6C8 or 0x30D770 <= pc <= 0x30D794 or
                       0x206394 <= pc <= 0x2063F0 or 0x1CB4B8 <= pc <= 0x1CB584) and opcode in (0x12, 0x36, 0x3E):
             portal_ops[pc] = ins
             struct.pack_into("<I", text, pos, 0)
@@ -349,6 +349,17 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
         elif pc == 0x29DDB0 and get("ra") == 0x2A6B04:
             assert get("a0") == 64 and 0 < get("a1") < 0x20000
             put(v0=0xCB0000, pc=get("ra"))  # aligned mission payload backing
+        elif pc in (0x13C608, 0x13C60C, 0x13C76C, 0x13C788, 0x13CCE0, 0x13CCE8):
+            # R5900 MIN.S/MAX.S in the car camera, with finite replay operands.
+            ins = word(pc)
+            assert ins >> 21 == 0x230 and ins & 63 in (0x28, 0x29)
+            fs, ft, fd = ((ins >> shift) & 31 for shift in (11, 16, 6))
+            left, right = (uc.reg_read(reg.UC_MIPS_REG_F0 + r) & 0xFFFFFFFF for r in (fs, ft))
+            a, b = struct.unpack("<2f", struct.pack("<2I", left, right))
+            assert math.isfinite(a) and math.isfinite(b)
+            select_left = (a <= b) if ins & 63 == 0x29 else (a >= b)
+            uc.reg_write(reg.UC_MIPS_REG_F0 + fd, left if select_left else right)
+            put(pc=pc + 4)
         elif pc == 0x13981C:  # EE min.s f0,f0,f4 for the finite transition times.
             elapsed = uc.reg_read(reg.UC_MIPS_REG_F0)
             duration = uc.reg_read(reg.UC_MIPS_REG_F4)
@@ -3242,6 +3253,97 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         # provisional source. Restore the initializer boundary after each probe.
                         mode_ram = bytes(cpu.mem_read(0x100000, 0xD00000))
                         mode_regs, mode_lanes = cpu.context_save(), high_lanes.copy()
+                        # Compare the two attached-mode entries. Both the threshold and
+                        # actor slot are controlled; the indexed vehicle has its own ID.
+                        vehicle_pool = pool_backing
+                        for dimension, model_name in ((1000.0, b"REPLAY-CONTROL"), (1001.0, b"REPLAY-CONTROL"),
+                                                      (1000.0, b"DDBUS")):
+                            attached, vehicle, data = 0xD87000, 0xD80000, 0xD81000
+                            asset, pose = 0xD83000, 0xD84000
+                            write(owner + 0x114, 1)
+                            write(actor + 0x1CC, attached)
+                            write(attached + 0xF4, data)
+                            write(actor + 0x230, 2)
+                            write(0x3B7E90 + 2 * 4, vehicle)
+                            write(vehicle + 0xF4, data)
+                            write(vehicle + 0xF0, pose)
+                            write(data + 0xC24, asset)
+                            cpu.mem_write(data + 0x7E4, struct.pack("<f", dimension))
+                            cpu.mem_write(asset + 0x40, model_name + b"\0")
+                            cpu.mem_write(vehicle, bytes(cpu.mem_read(0x3AADE0, 0x30)))
+                            write(vehicle + 0x20, 362)
+                            if dimension == 1000.0:
+                                # Original model names from the five-row table built by 0x13f1f0.
+                                for index in range(5):
+                                    row = 0xD85000 + 0x30 * index
+                                    write(0x3D9EC8 + 4 * index, row)
+                                    write(row, 0x35DF50 + 8 * index)
+                                    write(row + 4, 0x3C5838)
+                                mode = word(0x35D714)
+                                write(mode + 0x7C, 0xD86000)
+                                for offset in (0x170, 0x180, 0x198, 0x1A8):
+                                    write(subject + offset, 0)
+                                building_camera = True
+                                run(get("pc"), 0x13B3B0)
+                                assert (get("a0"), get("a1"), get("a2")) == (mode, subject, 1)
+                                run(0x13B3B0, 0x1C1F80)
+                                assert get("a1") == vehicle and word(mode + 0x60) == vehicle
+                                run(0x1C1F80, 0x13BA50)
+                                assert word(subject + 0x30) == word(subject + 0x110) == 362
+                                building_camera = False
+                            else:
+                                run(get("pc"), 0x13E498)
+                                assert (get("a0"), get("a1")) == (word(0x35D724), subject)
+                                run(0x13E498, 0x139A14)
+                                assert word(subject + 0x30) == word(subject + 0x110) == source_id
+                            # Change only the vehicle ID after entry. Follow the first
+                            # movement lookup in the ordinary one-substep camera tick.
+                            changed_vehicle_id = actor_cell if source_id == 361 else 361
+                            write(vehicle + 0x20, changed_vehicle_id)
+                            assert word(0x3741FC) == 0x3C888889  # 1/60 second
+                            if dimension == 1000.0:
+                                run(0x13BA50, 0x139A14)
+                                named = model_name == b"DDBUS"
+                                assert word(0x35DE2C) == int(named) and word(subject + 0x30) == 362
+                                run(0x139140, 0x13C5A8, a0=subject, sp=STACK, ra=RETURN)
+                                if named:
+                                    # Keep the same missing vehicle ID and vary only the
+                                    # tracker validity word at a controlled lookup position.
+                                    write(vehicle, saved_flag)
+                                    write(vehicle + 0x20, 361)
+                                    cpu.mem_write(pose + 0x50, bytes(cpu.mem_read(points, 16)))
+                                    run(0x13C5A8, 0x1C1F80)
+                                    assert get("a1") == vehicle
+                                    if not saved_flag:
+                                        run(0x1C1F80, 0x206068)
+                                        assert get("a0") == pose + 0x50
+                                        run(0x206068, get("ra"))
+                                        assert get("v0") == word(ARRAY + 362 * 4) != 0
+                                    run(get("pc"), 0x1C20B8)
+                                    lookup_id = 361 if saved_flag else 362
+                                else:
+                                    run(0x13C5A8, 0x13C998)
+                                    run(0x13C998, 0x1C1F80)
+                                    assert get("a1") == vehicle
+                                    run(0x1C1F80, 0x1C20B8)
+                                    lookup_id = changed_vehicle_id
+                            else:
+                                run(0x139140, 0x13E4A8, a0=subject, sp=STACK, ra=RETURN)
+                                run(0x13E4A8, 0x138060)
+                                assert get("a0") == subject and get("a2") == 1
+                                run(0x138060, 0x1C1F80)
+                                assert get("a1") == subject + 0x10
+                                run(0x1C1F80, 0x1C20B8)
+                                lookup_id = source_id
+                            run(0x1C20B8, 0x206688)
+                            assert get("a0") == lookup_id
+                            run(0x206688, get("ra"))
+                            assert get("v0") == word(ARRAY + lookup_id * 4)
+                            assert bool(get("v0")) == (lookup_id in (362, actor_cell))
+                            pool_backing = vehicle_pool
+                            cpu.mem_write(0x100000, mode_ram)
+                            cpu.context_restore(mode_regs)
+                            high_lanes[:] = mode_lanes
                         write(owner + 0x114, 0)
                         run(get("pc"), 0x143650)
                         on_foot_mode = word(0x35D710)
@@ -3256,6 +3358,9 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         cpu.context_restore(mode_regs)
                         high_lanes[:] = mode_lanes
                         del mode_ram
+                    print("DDBUS update recovered cell 362 from the vehicle pose only with an invalid tracker")
+                    print("First vehicle tick looked up the updated vehicle ID or the preserved camera ID by mode")
+                    print("Attached mode entry copied vehicle cell 362 at 1000; above 1000 it preserved the initial cell")
                     print("On-foot mode copied actor cell 361 after both mission camera source paths")
                     print(f"Mission setup copied retired actor primary 361 or restored saved camera cell {actor_cell}")
                     print("Campaign cutscene ID 11 kept all slots; ID 8 retired camera group 1 and reserved slot 0")
