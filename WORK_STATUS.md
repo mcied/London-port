@@ -499,3 +499,9 @@ The phase-2 cleanup diagnostic supplies empty effects pools and idle DMA state, 
 The original cutscene hold causes phase 4 to bypass camera publication while still reaching the streaming update. With hold set, the test plants an old global ID of 360 and the scheduler preserves it. The separate release-only control clears the hold, reaches the original publisher and publishes 361 even though cell 361 has no resident object.
 
 The actual teardown caller at 0x299eac clears the hold and immediately invokes the camera subject reset at 0x299ebc. At return the camera tracker flag is zero and its ID is -1, while the published global still holds its old value 361. The separately seeded actor primary and mirror retain 361. A subsequent original camera publication writes -1 to the global. Qwen4 predicted the two global values. The observed source of the behavior is the software tracker and publisher, independent of the model's speculation about the graphics pipeline.
+
+### Held controller input and the vehicle-state request
+
+The original pad decoder maps raw active-low bytes FF DF to the internal mask 0x20. The standard pad button field identifies that physical button as Circle. Release, D-pad Right and Triangle are independent controls. [PS2SDK pad definitions](https://github.com/ps2dev/ps2sdk/blob/master/ee/rpc/pad/include/libpad.h)
+
+The tested actor class queries mask 0x20 in its held-button field at controller +8. Its original vehicle-method dispatch reaches the actor-state setter, which accepts state 0x0f in the controlled fixture. This observes the request before the later animation-driven detach. An input-inhibit control does not dispatch it. The default-class animation and detach controls are separate because the two classes use different virtual wrappers.
