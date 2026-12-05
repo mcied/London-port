@@ -770,6 +770,53 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                 (10, [(0, 3326), (1, 3326)]),
                 (11, [(0, 3940)]),
             )
+            # The cutscene and mission inputs below are separate fixtures. Verify
+            # the flag producer on real cutscene headers before testing its consumer.
+            cutscene = 0xC90000
+            with iso.open("rb") as disc:
+                leaf_pos = 0
+                packs_tested = 0
+                while True:
+                    name = header.find(b"xmlpack", leaf_pos)
+                    if name < 0:
+                        break
+                    leaf_pos = name + 7
+                    pack_sector = int.from_bytes(header[name - 15:name - 12], "little")
+                    size_bytes, expected_sum = struct.unpack_from("<II", header, name - 8)
+                    assert 0 < size_bytes < 0x400000 and size_bytes % 4 == 0
+                    disc.seek(PACK + pack_sector*2048)
+                    pack = disc.read(size_bytes)
+                    assert reduce(xor, (v for v, in struct.iter_unpack("<I", pack)), size_bytes) == expected_sum
+                    offset = 0
+                    while offset + 16 <= len(pack):
+                        tag, length, _ = struct.unpack_from("<8sII", pack, offset)
+                        if tag == b"CAM_DAT\0":
+                            break
+                        offset += 16 + length
+                    assert tag == b"CAM_DAT\0" and length == 32
+                    cpu.mem_write(chunk, pack[offset:offset + 16 + length])
+                    run(0x27DCA8, 0x27E1C4, s3=chunk, s6=cutscene)
+                    duration = struct.unpack_from("<f", pack, offset + 28)[0]
+                    assert word(cutscene + 0x1478) == word(chunk + 28)
+                    assert word(0x3A5ECC) == 0x3F000000
+                    run(0x27E508, 0x26C788, a0=cutscene, ra=RETURN)
+                    put(sp=STACK)
+                    write(0x392538, 0)
+                    for shift, expected_flag in ((-1, 0), (1, 1), (-1, 1)):
+                        millis = (duration - 0.5)*1000 + shift
+                        cpu.mem_write(0x3A5EF8, struct.pack("<f", millis))
+                        run(0x27EF64, 0x27EF84)
+                        run(0x27F6E4, 0x27F714, s3=cutscene)
+                        assert word(0x392538) == word(0x38D364) == expected_flag
+                    if duration == 129:
+                        write(0x38D364, 0)
+                        cpu.mem_write(0x3A5EF8, struct.pack("<f", 128500))
+                        run(0x27EF64, 0x27EF84)
+                        run(0x27F6E4, 0x27F714, s3=cutscene)
+                        assert word(0x38D364) == 1
+                    packs_tested += 1
+                assert packs_tested == 37
+                print("Verified transition flag timing on 37 disc cutscene headers")
             with iso.open("rb") as disc:
                 for mission_number, expected_spawns in mission_cases:
                     path = f"missions/{mission_number}.bin".encode()
@@ -912,7 +959,15 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     transit = mission_buffer + pos
                     padding = payload_size - index
                     cpu.mem_write(transit + 16 + index, bytes([0x40]) * padding)
-                    write(0x38D364, 1)
+                    run(0x29777C, 0x297790, s5=0x390000, s1=2)
+                    assert word(0x38D364) == 0 and word(0x392538) == 2
+                    previous = bytes(cpu.mem_read(owner + 0x90, 8))
+                    run(0x27412C, 0x274188, a1=0x3A0000, s5=transit, s7=owner)
+                    assert bytes(cpu.mem_read(owner + 0x90, 8)) == previous and word(subject + 0x2C0) == 0
+                    cpu.mem_write(0x3A5EF8, struct.pack("<f", struct.unpack("<f", cpu.mem_read(cutscene + 0x1478, 4))[0] * 1000))
+                    run(0x27EF64, 0x27EF84)
+                    run(0x27F6E4, 0x27F714, s3=cutscene)
+                    assert word(0x38D364) == 1
                     run(0x27412C, 0x27418C, a1=0x3A0000, s5=transit, s7=owner)
                     assert word(owner + 0x90) == transit + 16 and word(owner + 0x94) == index
                     assert word(subject + 0x2C0) == 1 and word(subject + 0x468) == 0
