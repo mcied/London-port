@@ -108,6 +108,8 @@ The secondary UI replay reaches its original display-list helper at 0x24D8E0. Re
 
 A bounded replay now executes the original frame timing wake through descriptor selection, display method 0x1F0B18, and the delay-slot write that sets 0x374208 to 1. It observes nine 64-bit writes through modeled device registers. This control supplies two authored descriptors and the original method table. The continuous secondary UI return and wrapper poll remain open.
 
+The original descriptor initializer now supplies the display payloads. The continuous secondary UI returns to the frame wrapper and publishes marker slot 43. In the same fixture memory the original worker consumes 38 jobs and acknowledges the marker while the wrapper wait word stays zero. After the original timing thread sets the word, the wrapper passes its wait at 0x29A3C0. Thread scheduling and device replies are modeled. Earlier actor and protected bank checks pass.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
