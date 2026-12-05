@@ -205,6 +205,8 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
     def dot(a, b):
         return sum(x*y for x, y in zip(a, b))
 
+    rpc_busy = False
+
     def hook(uc, pc, _size, _):
         nonlocal pool_backing, transform_copies
         if pc == stop:
@@ -266,7 +268,9 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                 callback=get("a3"),
                 user=get("t0"),
             )
-        elif pc in (0x331440, 0x32EFC8):  # RPC idle; cache maintenance
+        elif pc == 0x331440:  # sampled SIF client status
+            put(v0=int(rpc_busy), pc=get("ra"))
+        elif pc == 0x32EFC8:  # cache maintenance
             put(v0=0, pc=get("ra"))
         elif pc == 0x331250:
             sends.append((get("a3"), get("t0")))
@@ -1695,12 +1699,10 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     write(0x3A4330, 3)
                     live_entries = {}
                     camera_groups = [1, 2, 183, 6, 57, 3, 94, 93]
-                    for i, desired in enumerate(camera_groups):
-                        prior = len(sends)
-                        cpu.reg_write(reg.UC_MIPS_REG_F12, camera_heading)
-                        put(sp=STACK)
-                        call(0x26F1E0, **camera_args)
-                        assert len(sends) == prior + 1 and request["path"] == f"bigfiles\\{desired}.big", (i, request)
+                    published_by_group = {}
+
+                    def publish_requested_group(i, desired):
+                        nonlocal active_payload, active_buffer
                         group_slot = SLOT + i*0x1C
                         assert request["user"] == group_slot
                         desc3, rpc_size = sends[-1]
@@ -1741,6 +1743,21 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         assert all(word(word(ARRAY + cell*4)) == cell for cell in order)
                         live_entries.update({cell: word(ARRAY + cell*4) for cell in order})
                         assert word(group_slot) == desired
+                        published_by_group[desired] = order
+
+                    def remove_retired_entries(group):
+                        for cell in published_by_group.pop(group):
+                            assert word(ARRAY + cell*4) == 0
+                            del live_entries[cell]
+                        assert all(word(ARRAY + cell*4) == obj for cell, obj in live_entries.items())
+
+                    for i, desired in enumerate(camera_groups):
+                        prior = len(sends)
+                        cpu.reg_write(reg.UC_MIPS_REG_F12, camera_heading)
+                        put(sp=STACK)
+                        call(0x26F1E0, **camera_args)
+                        assert len(sends) == prior + 1 and request["path"] == f"bigfiles\\{desired}.big", (i, request)
+                        publish_requested_group(i, desired)
                     prior = len(sends)
                     cpu.reg_write(reg.UC_MIPS_REG_F12, camera_heading)
                     call(0x26F1E0, **camera_args)
@@ -1780,6 +1797,66 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     assert request["user"] == victim and word(victim + 4) == 4
                     assert word(sends[-1][0] + 0x6C) == arena + 5*0x80000
                     print("Changed camera tested group 8 three times, then retired group 3 and requested group 95")
+                    remove_retired_entries(3)
+                    publish_requested_group(5, 95)
+                    assert published_by_group[95] == [3255, 3226, 3224] and len(live_entries) == 110
+                    remaining_victim = SLOT + 3*0x1C
+                    before_second = len(sends)
+                    for minimum in (-227, -237, -247, -257, -267, -277, -287):
+                        cpu.reg_write(reg.UC_MIPS_REG_F12, reverse_heading)
+                        run(0x26F1E0, 0x26FD74, ra=RETURN, **reverse_args)
+                        assert word(remaining_victim) == 6 and word(remaining_victim + 8) == (minimum & 0xFFFFFFFF)
+                        assert (get("s3") & 0xFFFFFFFF) == (minimum & 0xFFFFFFFF)
+                        if minimum != -287:
+                            run(0x26FD74, 0x26FFD0)
+                            run(0x26FFD0, RETURN)
+                            assert len(sends) == before_second and word(remaining_victim + 4) == 9
+                    run(0x26FD74, 0x2703E8)
+                    assert get("a0") == remaining_victim
+                    run(0x2703E8, 0x26E050)
+                    assert get("a0") == 8 and word(remaining_victim + 4) == 0
+                    run(0x26E050, RETURN)
+                    assert len(sends) == before_second + 1 and request["path"] == "bigfiles\\8.big"
+                    remove_retired_entries(6)
+                    publish_requested_group(3, 8)
+                    assert len(published_by_group[8]) == 16 and len(live_entries) == 102
+                    cpu.reg_write(reg.UC_MIPS_REG_F12, reverse_heading)
+                    call(0x26F1E0, **reverse_args)
+                    assert len(sends) == before_second + 1
+                    assert [word(SLOT + i*0x1C) for i in range(8)] == [1, 2, 183, 8, 57, 95, 94, 93]
+                    assert all(word(SLOT + i*0x1C + 4) == 9 for i in range(8))
+                    assert all(word(ARRAY + cell*4) == obj for cell, obj in live_entries.items())
+                    print("Seven more selector passes replaced group 6 with 8; changed camera settled at 102 cells")
+                    # The candidate workspace holds 64 (group, score) pairs.
+                    # A full table can still improve an existing group's score.
+                    candidate_base = STACK
+                    candidate_data = b"".join(struct.pack("<Ii", i + 1, -90) for i in range(64))
+                    for count, group, score, expected_count, expected_index in (
+                        (63, 64, -20, 64, 63), (64, 65, -1, 64, None),
+                        (64, 64, -90, 64, None), (64, 64, -91, 64, None),
+                        (64, 64, -89, 64, 63), (64, 1, -89, 64, 0),
+                    ):
+                        cpu.mem_write(candidate_base, candidate_data + bytes(8))
+                        writes = []
+                        def watch_candidate(_cpu, _access, addr, size, value, _data):
+                            writes.append((addr - candidate_base, size, value & 0xFFFFFFFF))
+
+                        watch = cpu.hook_add(UC_HOOK_MEM_WRITE, watch_candidate,
+                                             begin=candidate_base, end=candidate_base + len(candidate_data) + 7)
+                        run(0x26F7BC, 0x26F840, sp=candidate_base, s2=1, s3=score, s4=group,
+                            s5=candidate_base + count*8, s6=count, t2=candidate_base + 4)
+                        cpu.hook_del(watch)
+                        assert get("s6") == expected_count
+                        modified = bytearray(candidate_data + bytes(8))
+                        expected_writes = []
+                        if expected_index is not None:
+                            pos = expected_index*8
+                            struct.pack_into("<Ii", modified, pos, group, score)
+                            expected_writes.append((pos + 4, 4, score & 0xFFFFFFFF))
+                            if count < expected_count:
+                                expected_writes.append((pos, 4, group))
+                        assert writes == expected_writes
+                        assert bytes(cpu.mem_read(candidate_base, len(modified))) == modified
                     for heading, bearing, gap in (
                         (4095, 1, 2), (0, 2048, 2048), (0, 2049, 2047), (1024, 1024, 0),
                     ):
@@ -1871,6 +1948,53 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
     print(
         f"requested {request['path']}; supplied {size} bytes from sector {sector} relative to PACK_EE.PAK"
     )
+
+    if not (cold_pair or retry_control or scene or pfs_iop):
+        # Separate baseline fixture. Initialize the actual pair of rings, then
+        # run the retail main-loop store that enables nonblocking submission.
+        cpu.mem_write(SLOT, bytes(8 * 0x1C))
+        call(0x2A0678)
+        write(0x3ACC0C, 16)
+        run(0x29A114, 0x29A120)
+        assert word(0x3AB0A0) == 1
+        sends.clear()
+        rpc_busy = True
+        for i in range(8):
+            call(0x26E050, a0=i+1, a1=100+i)
+            assert word(SLOT + i*0x1C) == i+1 and word(SLOT + i*0x1C + 4) == 4
+            assert word(reply + i*128 + 0x44) == 0xFFFFFFFF
+        slots = bytes(cpu.mem_read(SLOT, 8*0x1C))
+        call(0x26E050, a0=9, a1=200)
+        call(0x2A1CA8)
+        assert get("v0") == 8 and bytes(cpu.mem_read(SLOT, 8*0x1C)) == slots
+        run(0x29A144, 0x29A14C)
+        assert not sends
+        rpc_busy = False
+        for i in range(8):
+            run(0x29A144, 0x29A14C)
+            assert len(sends) == i+1 and sends[-1] == (descriptor + i*128, 0x70)
+            assert word(reply + i*128 + 0x44) == 0xFFFFFFFE
+
+        def submit_small_read():
+            call(0x2A2580, a0=1, a1=64, a2=BUFFER, a3=0, t0=0, t1=0, t2=0, t3=0)
+            return get("v0") & 0xFFFFFFFF
+
+        for i in range(8, 64):
+            assert submit_small_read() == (64+i)*64 + i
+        pending = word(0x3AD03C)
+        assert submit_small_read() == 0xFFFFFFFE and len(sends) == 64
+        assert word(0x3AD044) == 128 and word(0x3AD03C) == pending
+        # Queue 13 more generations in one entry, then require a backwards
+        # wrap from index 13 to the only free entry at index 12.
+        for generation, index in enumerate([31]*13 + [12], 128):
+            write(reply + index*128 + 0x40, 0)
+            write(reply + index*128 + 0x44, 0)
+            call(0x2A1F60)
+            assert word(reply + index*128 + 0x44) == 0xFFFFFFFA
+            assert word(0x3AD03C) == pending - 64
+            assert submit_small_read() == generation*64 + index
+            assert sends[-1] == (descriptor + index*128, 0x70) and word(0x3AD03C) == pending
+        print("Eight world slots and 64 RPC entries filled; retail frame pump dispatched one deferred read per call")
 
 
 if __name__ == "__main__":
