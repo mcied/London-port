@@ -268,6 +268,14 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
         elif pc == 0x29DDB0 and get("ra") == 0x2A6B04:
             assert get("a0") == 64 and 0 < get("a1") < 0x20000
             put(v0=0xCB0000, pc=get("ra"))  # aligned mission payload backing
+        elif pc == 0x29DE98 and get("ra") == 0x295920:
+            assert get("a0") == 0x470
+            put(v0=0xCA0000, pc=get("ra"))
+        elif pc == 0x29DED8 and get("ra") in (0x137BF4, 0x137C4C, 0x137D68, 0x137DA8):
+            length = get("a0")
+            assert length in (80, 96)
+            put(v0=pool_backing, pc=get("ra"))
+            pool_backing += length
         elif pc == 0x29DE98 and get("ra") == 0x29AFD4:
             assert get("a0") == 0x1D0
             put(v0=0xC94000, pc=get("ra"))
@@ -538,9 +546,32 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             # Replay the subject update tail with the real group-1 portals resident.
             subject, context, target = 0xCA0000, 0xCA1000, 0xCA2000
             write(0x3AAE48, context)
-            write(context + 0xC, subject)
+            default_mode = 0xCA7000
+            call(0x13A900, a0=default_mode, a1=1)
+            write(0x35D728, default_mode)
+            # Filter sizes and weight arrays configured by 0x13a0b0.
+            for offset, value in ((4, 6), (8, 0x35D748), (12, 5), (16, 0x35D760)):
+                write(0x35D778 + offset, value)
+            call(0x2A3D20)
+            event_head = word(0x3ADCE4)
+            event = word(0x3E51C4)
+            assert event_head == 0x3E51C0 and word(event_head) == 0
+            run(0x295914, 0x295950, s1=0x3B0000)
+            assert word(context + 0xC) == subject and word(subject + 0x154) == 0x3C8DE8
+            assert word(subject + 0x130) == 0 and word(subject + 0x150) == 0xFFFFFFFF
+            assert word(event_head) == event and word(event + 0xC) == subject
+            assert word(event + 8) == 3 and word(event + 0x10) == 0x139E50
+            assert string(event + 0x14) == b"cam"
+            call(0x2A3E10, a0=0x139E50, a1=subject)
+            assert get("v0") == event
+            write(0x3AE340, 0)
+            run(0x29A4C8, 0x139140, a0=0, ra=RETURN)
+            assert get("a0") == subject
+            # An inactive camera returns immediately through the registered caller.
+            write(subject, 0)
+            run(0x139140, RETURN)
+            write(subject, 1)
             write(0x38CED8, 0)
-            write(subject + 0x154, 0x3C8DE8)
             write(subject + 0x1B4, target)
             write(subject + 0x2C0, 1)
             write(0x35D708, 1)
@@ -605,13 +636,17 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                 run(0x196C10, 0x196C44)
                 assert word(tracker + 0x20) == ident and xyz(tracker + 0x10)[1] == actor_y
                 put(sp=STACK)
-                run(0x299278, 0x2992B0, s6=0x3B0000, s2=STACK + 0x10, fp=0x3B0000)
+                run(0x299278, 0x2992B8, s6=0x3B0000, s2=STACK + 0x10, fp=0x3B0000)
                 assert xyz(STACK + 0x10)[1] == subject_y
-                # Resume after the subject state reset; its dispatch table is supplied.
+                assert word(subject + 0x1B0) == default_mode
+                assert word(subject + 0x150) == 0xFFFFFFFF and word(subject + 0x130) == 0
                 run(0x2992B8, 0x2992F8)
                 assert word(subject + 0x30) == word(subject + 0x110) == ident
                 assert xyz(subject + 0x100)[1] == subject_y
-                run(0x1395EC, 0x1395FC, s2=subject, s3=subject + 0xF0)
+                # Equal endpoints exercise the stationary direction branch.
+                cpu.mem_write(subject + 0x120, bytes(cpu.mem_read(subject + 0x100, 16)))
+                run(0x1394D0, 0x1395FC, s2=subject, s3=subject + 0xF0,
+                    s5=subject + 0x100, s6=subject + 0x10, s7=0x3B0000)
                 call(0x213988, a0=subject)
                 assert word(0x38CED4) == ident
 
@@ -771,6 +806,16 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                 cpu.mem_write(owner + 0xB0, struct.pack("<4f", *origin, 1))
                 replay_spawn(ident)
             print("Startup owner IDs 360 and 361 reached the gameplay reader through character and subject trackers")
+            for flag1, id1, flag2, id2 in ((0, 360, 1, 361), (1, 360, 0, 361),
+                                            (1, 3940, 1, 361), (1, 360, 1, 3940)):
+                write(subject + 0x10, flag1)
+                write(subject + 0x30, id1)
+                write(subject + 0xF0, flag2)
+                write(subject + 0x110, id2)
+                write(subject + 0x150, 99)
+                run(0x1394D0, 0x13963C, s2=subject, s3=subject + 0xF0,
+                    s5=subject + 0x100, s6=subject + 0x10, s7=0x3B0000)
+                assert word(subject + 0x150) == 99
             for flag, ident in ((0, 361), (1, 0), (1, 0xFFFFFFFF)):
                 write(subject + 0x130, flag)
                 write(subject + 0x150, ident)
