@@ -21,7 +21,7 @@ STACK, RETURN = 0xD01000, 0xD02000
 PACK = 1904394240
 
 
-def replay(iso, inputs):
+def replay(iso, inputs, retry_control=False, cold_pair=False):
     manifest = json.loads(Path(__file__).with_name("streaming_inputs.json").read_text())
     blobs = {}
     for item in manifest["inputs"]:
@@ -132,7 +132,10 @@ def replay(iso, inputs):
     request = {}
     sends = []
     checksum_passes = []
+    callbacks = []
     visited = set()
+    allocated = []
+    publications = []
 
     def hook(uc, pc, _size, _):
         if pc == stop:
@@ -158,6 +161,8 @@ def replay(iso, inputs):
         elif pc == 0x331250:
             sends.append((get("a3"), get("t0")))
             put(v0=0, pc=get("ra"))
+        elif pc == 0x26DEB8:
+            callbacks.append((get("a0"), get("a1"), get("a2")))
         elif pc == 0x2A2198:
             checksum_passes.append((get("a3") & 0xFFFFFFFF, get("v1") & 0xFFFFFFFF))
         elif pc == 0x26DEE0:  # EE ei; interrupt state is outside this replay
@@ -166,7 +171,9 @@ def replay(iso, inputs):
             assert get("a0") == 512 * 4
             put(v0=ARRAY, pc=get("ra"))
         elif pc == 0x205308:  # authored allocator backing
-            put(v0=OBJECT, pc=get("ra"))
+            assert get("a0") == 0x88
+            allocated.append(OBJECT + len(allocated) * 0x100)
+            put(v0=allocated[-1], pc=get("ra"))
         elif pc == 0x312D30:
             put(v0=len(string(get("a0"))), pc=get("ra"))
         elif pc == 0x312C1C:
@@ -174,11 +181,16 @@ def replay(iso, inputs):
             put(v0=get("a0"), pc=get("ra"))
         elif pc == 0x312AD8:  # equality is all this caller uses
             put(v0=int(string(get("a0")) != string(get("a1"))), pc=get("ra"))
-        elif pc == 0x274420 and string(get("s2")) != b"fileEnd":
-            # Skip per-chunk rendering, collision and texture construction.
+        elif pc == 0x274420 and string(get("s2")) in (b"image16", b"model"):
+            # Skip the texture and model constructors.
             # Resume the original chunk-size accounting and advance.
             put(pc=0x274B38)
-        elif pc in (0x274BA0, 0x2059A0, 0x1C6098):
+        elif pc == 0x2702AC:
+            obj = get("s0")
+            ident = word(obj)
+            assert word(ARRAY + ident * 4) == obj
+            publications.append(ident)
+        elif pc in (0x274BA0, 0x2059A0):
             put(pc=get("ra"))
 
     cpu.hook_add(UC_HOOK_CODE, hook)
@@ -191,7 +203,7 @@ def replay(iso, inputs):
     assert word(GLOBAL) == TABLE and word(TABLE) == 512 and word(TABLE + 4) == ARRAY
     assert bytes(cpu.mem_read(ARRAY, 512 * 4)) == bytes(512 * 4)
     write(
-        ARRAY + 4 * 360, 0xB40100
+        ARRAY + 4 * 360, 0 if cold_pair else 0xB40100
     )  # neighboring cell already resident in this control
     write(0x3A44B4, BUFFER)
     map_base = 0x900000
@@ -216,7 +228,7 @@ def replay(iso, inputs):
     def observe(label):
         call(0x206688, a0=361)
         resident = get("v0")
-        assert word(ARRAY + 360 * 4) == 0xB40100
+        assert word(ARRAY + 360 * 4) == (0 if cold_pair else 0xB40100)
         print(
             f"{label}: request_state={word(SLOT + 4)} slot361=0x{word(ARRAY + 361 * 4):08x} lookup361=0x{resident:08x}"
         )
@@ -257,12 +269,35 @@ def replay(iso, inputs):
     call(0x26E050, a0=first, a1=0)
     call(0x2A1F60)
     assert len(sends) == 1 and word(SLOT + 4) == 4 and observe("busy poll") == 0
-    cpu.mem_write(BUFFER, transfer)
+    cpu.mem_write(BUFFER, transfer[:-4] if retry_control else transfer)
     # Device completion and its two arguments are supplied, not a PS2 device simulation.
     write(reply + 0x40, 0)  # no trailing bytes in reply record
     write(reply + 0x44, 0)  # supplied IOP completion
+    if retry_control:
+        tail_address = BUFFER + size - 4
+        write(tail_address, int.from_bytes(transfer[-4:], "little") ^ 0xFFFFFFFF)
+        cpu.mem_write(reply, transfer[-4:])
+        write(reply + 0x40, 4)
+        # Change one bit in the supplied payload; keep the PAK, size and request fixed.
+        write(BUFFER,word(BUFFER)^0x8000)
+        call(0x2A1F60)
+        assert not callbacks
+        assert bytes(cpu.mem_read(tail_address, 4)) == transfer[-4:]
+        assert checksum_passes == [(checksum^0x8000,checksum)]
+        assert sends == [(descriptor,0x70),(descriptor+128,0x70)]
+        assert word(descriptor+0x74)==0 and word(reply+0x44)==0xfffffffa
+        assert observe("checksum retry")==0 and word(SLOT+4)==4
+        descriptor += 128
+        reply += 128
+        assert word(descriptor+0x74)==0x26deb8 and word(descriptor+0x78)==SLOT
+        assert word(reply+0x44)==0xfffffffe
+        write(BUFFER,word(BUFFER)^0x8000)
+        cpu.mem_write(reply, transfer[-4:])
+        write(reply + 0x40, 4)
+        write(reply+0x44,0)
     call(0x2A1F60)
-    assert checksum_passes == [(checksum, checksum)] and checksum == 0x66BDBE6E
+    assert callbacks == [(BUFFER, size, SLOT)]
+    assert checksum_passes[-1:] == [(checksum, checksum)] and checksum == 0x66BDBE6E
     assert word(descriptor + 0x74) == 0 and word(reply + 0x44) == 0xFFFFFFFA
     assert word(SLOT + 0xC) == BUFFER and word(SLOT + 0x10) == size
     print(
@@ -272,12 +307,32 @@ def replay(iso, inputs):
     assert word(SLOT + 4) == 5 and observe("completion callback") == 0
     run(0x2701E8, 0x27032C, s1=SLOT, s6=1)
     assert word(SLOT + 4) == 6 and observe("pending parse") == 0
-    # Stop upon entering post-publication helper, after the JAL delay-slot store.
-    run(0x2701E8, 0x1F64D0, s1=SLOT, s6=1)
-    assert word(OBJECT) == 361 and word(SLOT + 0x14) == BUFFER + len(c361)
-    assert observe("published") == OBJECT
-    run(0x2704E0, 0x270504, v1=0x390000, s0=OBJECT)
-    assert observe("retirement store") == 0
+    if cold_pair:
+        # Empty optional post-publication registries for this control.
+        write(0x3A3538, 0x850000)
+        run(0x2701E8, 0x270330, s1=SLOT, s6=1)
+        assert publications == [361, 360]
+        assert word(SLOT + 0x14) == BUFFER + len(c361) + len(c360)
+        assert word(SLOT + 0x18) == size - len(c361) - len(c360)
+        assert word(SLOT + 4) == 6
+        for ident, obj, start, neighbor_offset, neighbor in (
+            (361, OBJECT, BUFFER, 0, 360),
+            (360, OBJECT + 0x100, BUFFER + len(c361), 0x50, 361),
+        ):
+            call(0x206688, a0=ident)
+            assert get("v0") == obj and word(obj) == ident
+            portal = word(obj + 4)
+            assert portal == start + 0x10 and word(portal + 0xC) == portal + 0x50
+            assert word(portal + 0x50 + 0xC) == 0
+            assert word(portal + neighbor_offset + 4) == neighbor
+        print("Cold group 1 published 361 then 360 in one update; reciprocal portal links verified")
+    else:
+        # Stop upon entering post-publication helper, after the JAL delay-slot store.
+        run(0x2701E8, 0x1F64D0, s1=SLOT, s6=1)
+        assert word(OBJECT) == 361 and word(SLOT + 0x14) == BUFFER + len(c361)
+        assert observe("published") == OBJECT
+        run(0x2704E0, 0x270504, v1=0x390000, s0=OBJECT)
+        assert observe("retirement store") == 0
     assert {
         0x2715C8,
         0x26FF40,
@@ -296,8 +351,9 @@ def replay(iso, inputs):
         0x274400,
         0x274A98,
         0x2702A8,
-        0x270500,
+        0x274E60,
     } <= visited
+    assert cold_pair or 0x270500 in visited
     print(
         f"requested {request['path']}; supplied {size} bytes from sector {sector} relative to PACK_EE.PAK"
     )
@@ -307,5 +363,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("iso", type=Path)
     ap.add_argument("inputs", type=Path)
+    ap.add_argument("--retry-control",action="store_true", help="supply a one-bit payload error before a successful retry")
+    ap.add_argument("--cold-pair", action="store_true", help="start both cells absent and execute one two-cell publication update")
     args = ap.parse_args()
-    replay(args.iso, args.inputs)
+    replay(args.iso, args.inputs, args.retry_control, args.cold_pair)
