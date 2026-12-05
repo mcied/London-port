@@ -2233,6 +2233,58 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         -10, 0, -10, 1, 10, 0, -10, 1, 10, 0, 10, 1, -10, 0, 10, 1))
                     contact_query = 0xDA5000
                     write(contact_query + 0x20, 362)
+                    # A different vehicle producer considers the context actor before the
+                    # general actor list. The same actor supplies the reset's fallback ID.
+                    driver, driver_pose = 0xDB3000, 0xDB4000
+                    write(context + 0x10, mover)
+                    write(0x3699B4, 0)
+                    write(mover + 0x10, -1)
+                    write(mover + 0x1C, 1)
+                    cpu.mem_write(mover + 0x350, struct.pack("<4f", *source_pos, 1))
+                    write(driver + 0x3EC, driver_pose)
+                    write(driver + 0x43C, hit_object)
+                    cpu.mem_write(driver + 0x430, struct.pack("<2f", 20, 20))
+                    cpu.mem_write(hit_state + 0x7E4, struct.pack("<f", 20))
+                    primary_state = bytes(cpu.mem_read(0x100000, 0xD00000))
+                    primary_regs, primary_lanes = cpu.context_save(), high_lanes.copy()
+                    for x, y, fallback, end, refresh in (
+                            (0, 21, 362, 0x1C1360, False), (11, 0, 362, 0x1C1364, False),
+                            (10, 20, 0, 0x1C1204, False), (10, 20, 362, 0x1C1204, False),
+                            (10, 20, 361, 0x1C1204, False), (10, 20, 361, 0x1C1204, True)):
+                        cpu.mem_write(0x100000, primary_state)
+                        cpu.context_restore(primary_regs)
+                        high_lanes[:] = primary_lanes
+                        write(mover + 0xE8, fallback)
+                        cpu.mem_write(mover + 0x330, struct.pack("<4f", x, y, 0, 1))
+                        cpu.mem_write(STACK, bytes(16))
+                        cpu.mem_write(STACK+0x40, bytes(16))
+                        run(0x1BF608, end, sp=STACK, s0=driver, s2=STACK+0x40,
+                            s1=0, s3=STACK+0x80, s4=STACK+0x90, v0=driver_pose)
+                        if end != 0x1C1204:
+                            assert word(collision + 0xC8) == 0
+                            continue
+                        assert word(collision + 0xC8) == hit_object
+                        cpu.mem_write(hit_object + 0x70, struct.pack("<4f", 5, 0, 0, 0))
+                        call(0x1C26E8, a0=collision, a1=collision, a2=contact_query)
+                        assert word(collision + 0xA8) == 1 and word(collision + 0xC8) == 0
+                        if refresh:
+                            # The on-foot actor update first copies the primary ID into
+                            # +0xe8 and attempts a separate move for the secondary ID.
+                            write(STACK + 0xEC, mover + 0x350)
+                            run(0x168474, 0x1684AC, fp=mover, sp=STACK)
+                            assert word(mover + 0xE8) == 362
+                            run(0x1684AC, 0x16A278)
+                            assert word(mover + 0xEC) == 362
+                        else:
+                            run(0x168924, 0x16A278, fp=mover, sp=STACK)
+                        assert word(mover + 0x50) == 0x12 and word(collision + 0x20) == 362
+                        run(0x16A278, 0x16A280)
+                        assert word(collision + 0x20) == word(mover + 0xE8) == word(mover + 0xEC) == (362 if refresh else fallback)
+                    cpu.mem_write(0x100000, primary_state)
+                    del primary_state
+                    cpu.context_restore(primary_regs)
+                    high_lanes[:] = primary_lanes
+                    write(context + 0x10, reference)
                     # One actor in the live list, one enabled vehicle in slot zero.
                     write(0x3699B4, mover)
                     write(mover + 0x450, 0)
@@ -2645,6 +2697,10 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     assert word(0x3AB25C) == 0x296F30
                     call(0x243F80, a0=overlay)
                     assert word(overlay + 0xC) == 128 and word(overlay + 0x34) == 0
+                    # The independent actor also points into the group being reserved.
+                    write(tracker + 0x20, 361)
+                    write(actor + 0xE8, 361)
+                    assert word(ARRAY + 361*4) == live_entries[361]
                     # Real campaign slots select distinct callbacks and cutscene reservation counts.
                     write(0x3A4330, 0)
                     for row, slot, callback, table_id, counts in (
@@ -2671,6 +2727,8 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         else:
                             assert all(word(ARRAY + cell*4) == obj for cell, obj in live_entries.items())
                         assert word(0x3AAFF0) == 2
+                        assert word(tracker + 0x20) == word(actor + 0xE8) == 361
+                        assert word(ARRAY + 361*4) == (0 if counts[0] else live_entries[361])
                         assert word(subject + 0x150) == word(0x38CED4) == 361
                     # The next frame enters phase 2 with camera ID 361 still cached.
                     run(0x29A188, 0x2FFA70, sp=STACK, s6=0x3B0000, s5=0x3A0000, s2=0)
