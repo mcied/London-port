@@ -509,31 +509,43 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
         assert (size_b, buffer_b) == (521520, BUFFER + 0x80000)
         call(0x26E050, a0=2, a1=13)
         assert len(sends) == 2 and word(slot_b + 8) == 77
+        first_done = (BUFFER, size, SLOT)
+        second_done = (buffer_b, size_b, slot_b)
         if pfs_iop:
             from replay_pfs_iop import PfsWorker
             second_worker = PfsWorker(iso, cpu, PACK // 2048)
-            second_worker.deliver(desc_b, reply_b)
+            # Both equal-priority requests reach one IOP server before its
+            # worker advances. Each completion runs the original worker loop.
+            assert cpu.mem_read(descriptor + 0x5F, 1) == cpu.mem_read(desc_b + 0x5F, 1)
+            second_worker.enqueue(descriptor)
+            second_worker.enqueue(desc_b)
+            assert not second_worker.dmas and not second_worker.reads and not second_worker.calls
+            second_worker.complete(descriptor, reply)
+            call(0x2A1F60)
+            assert callbacks == [first_done] and checksum_passes == [(checksum, checksum)]
+            assert (word(SLOT + 4), word(slot_b + 4)) == (5, 4)
+            assert word(reply_b + 0x44) == 0xFFFFFFFE and word(0x3AD03C) == size_b
+            second_worker.complete(desc_b, reply_b)
+            call(0x2A1F60)
+            assert callbacks == [first_done, second_done] and checksum_passes[-1] == (0x7D974B76, 0x7D974B76)
         else:
+            # Supply group 2 first as a separate control for the EE poller.
             with iso.open("rb") as disc:
                 disc.seek(PACK + word(desc_b + 0x64)*2048)
                 cpu.mem_write(buffer_b, disc.read(size_b))
             write(reply_b + 0x40, 0)
             write(reply_b + 0x44, 0)
-        call(0x2A1F60)
-        assert callbacks == [(buffer_b, size_b, slot_b)] and word(slot_b + 4) == 5
-        assert checksum_passes == [(0x7D974B76, 0x7D974B76)]
-        assert word(reply + 0x44) == 0xFFFFFFFE and word(0x3AD03C) == size
-        assert bytes(cpu.mem_read(SLOT, 0x1C)) == first_slot
-        assert bytes(cpu.mem_read(descriptor, 128)) == first_descriptor
-        if pfs_iop:
-            second_worker.deliver(descriptor, reply)
-        else:
+            call(0x2A1F60)
+            assert callbacks == [second_done] and word(slot_b + 4) == 5
+            assert checksum_passes == [(0x7D974B76, 0x7D974B76)]
+            assert word(reply + 0x44) == 0xFFFFFFFE and word(0x3AD03C) == size
+            assert bytes(cpu.mem_read(SLOT, 0x1C)) == first_slot
+            assert bytes(cpu.mem_read(descriptor, 128)) == first_descriptor
             cpu.mem_write(BUFFER, transfer)
             write(reply + 0x40, 0)
             write(reply + 0x44, 0)
-        call(0x2A1F60)
-        assert callbacks == [(buffer_b, size_b, slot_b), (BUFFER, size, SLOT)]
-        assert checksum_passes[-1] == (checksum, checksum)
+            call(0x2A1F60)
+            assert callbacks == [second_done, first_done] and checksum_passes[-1] == (checksum, checksum)
         assert word(SLOT + 4) == word(slot_b + 4) == 5 and word(0x3AD03C) == 0
         cpu.mem_write(0x100000, overlap_ram)
         del overlap_ram
@@ -1418,6 +1430,74 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             saved_request = dict(request)
             saved_lanes = high_lanes.copy()
             before = len(sends)
+            # The retail ELF supplies three directed cell pairs. The selector
+            # converts each cell to its group through groups.dat before matching.
+            filter_cells = [struct.unpack("<II", cpu.mem_read(0x3A4400 + 8*i, 8)) for i in range(3)]
+            assert filter_cells == [(3577, 7288), (3579, 7288), (2830, 1318)]
+            def cell_group(cell):
+                address = map_cells + (cell - word(map_base + 4))*10 + 4
+                return int.from_bytes(cpu.mem_read(address, 2), "little")
+            filter_groups = [(cell_group(a), cell_group(b)) for a, b in filter_cells]
+            assert filter_groups == [(282, 112), (113, 112), (74, 73)]
+            write(STACK + 0x24C, STACK + 0x200)
+            write(STACK + 0x254, 0)
+            for i, (candidate, parent) in enumerate(filter_groups):
+                for length, left, right in [(2, candidate, parent), (1, candidate, parent), (2, parent, candidate)]:
+                    write(STACK + 0x200, right)
+                    excluded = length == 2 and left == candidate
+                    run(0x26F544, 0x26F624 if excluded else 0x26F5E0, sp=STACK, s4=left, s7=length)
+                    assert get("a1") == (i if excluded else 3)
+
+            # Enter the original startup-to-selector path with real cell IDs.
+            exclusions = set()
+            def note_exclusion(_uc, _pc, _size, _data):
+                if get("a1") < 3:
+                    exclusions.add((get("s4"), word(get("t2")), get("s7")))
+            observer = cpu.hook_add(UC_HOOK_CODE, note_exclusion, begin=0x26F5D8, end=0x26F5D8)
+            for cell, expected_edges in [(3577, {(282, 112, 2), (113, 112, 2)}), (2830, {(74, 73, 2)})]:
+                exclusions.clear()
+                write(0x3A4348, cell)
+                write(0x3A434C, 0)
+                write(0x3A4334, 0)
+                run(0x271564, 0x26F1E0, sp=STACK, v0=0x3A0000, s5=0x3A0000)
+                run(0x26F1E0, 0x26FA54)
+                assert expected_edges <= exclusions
+            cpu.hook_del(observer)
+
+            # groups.dat has 17 records with four byte limits and four cell IDs.
+            # For category 0 the edge test may require the seed group to be
+            # represented by one of these IDs. Category 3 lists groups 183 and 1.
+            capacity_table = word(0x3A44C8)
+            assert capacity_table == map_base + 100496 and word(0x3A44CC) - capacity_table == 17*12
+            assert struct.unpack("<4B4H", cpu.mem_read(capacity_table + 2*12, 12)) == (3, 4, 6, 6, 5301, 347, 0, 0)
+            assert (cell_group(5301), cell_group(347)) == (183, 1)
+            capacity_tests = [
+                # seed cell, comparison PC, candidate, count, cap, next branch
+                (360, 0x26F538, 94, 0, 3, 0x26F544),
+                (360, 0x26F538, 93, 3, 3, 0x26F624),
+                (343, 0x26F538, 94, 0, 0, 0x26F624),
+                (3519, 0x26F538, 75, 4, 4, 0x26F624),
+                (2408, 0x26F95C, 127, 2, 2, 0x26F974),
+            ]
+            for cell, compare, group, count, cap, destination in capacity_tests:
+                write(0x3A4348, cell)
+                write(0x3A434C, 0)
+                write(0x3A4334, 0)
+                run(0x271564, 0x26F1E0, sp=STACK, v0=0x3A0000, s5=0x3A0000)
+                start = 0x26F1E0
+                for attempt in range(128):
+                    run(start, compare)
+                    candidate = get("s4") if compare == 0x26F538 else word(get("sp") + get("t0"))
+                    if (candidate, get("t2"), get("a2")) == (group, count, cap):
+                        break
+                    # Execute the comparison and stop before the conditional branch.
+                    run(compare, compare + 4)
+                    start = compare + 4
+                else:
+                    raise AssertionError((cell, group, count, cap))
+                run(compare, compare + 4)
+                assert get("v0") == int(count < cap)
+                run(compare + 4, destination)
             for current_cell, next_group in ((360, 183), (361, 2), (362, 2)):
                 cpu.mem_write(0x100000, saved_ram)
                 cpu.context_restore(saved_cpu)
@@ -1473,7 +1553,51 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     assert word(0x38CED4) == get("a1") == 361 and word(0x3A4348) == 360
                     camera_args = {r: get(r) for r in ("a0", "a1", "a2", "a3", "t0")}
                     camera_heading = cpu.reg_read(reg.UC_MIPS_REG_F12)
-                    run(0x26F1E0, 0x26FA54)
+                    # Independently decode the first outgoing edges in groups.dat.
+                    # The live sample starts in category zero. Coordinates in the
+                    # outgoing point array are signed and measured in 32-unit steps.
+                    edge_count, category, first_edge = struct.unpack_from("<BBH", metadata, 0x1C + 12*get("a0"))
+                    assert category == 0
+                    edge_table = 0x1C + 12*struct.unpack_from("<I", metadata, 12)[0]
+                    cursor = edge_table + 2*first_edge
+                    x, _, z = xyz(subject + 0x100)
+                    grid_x, grid_z = int(x/32), int(z/32)
+                    radians = struct.unpack("<f", struct.pack("<I", camera_heading))[0]
+                    camera_angle = int(radians * (4096/math.tau)) % 4096
+
+                    def weighted(score, angle, bearing):
+                        gap = abs(angle - bearing)
+                        gap = min(gap, 4096 - gap)
+                        if gap <= 512:
+                            return int(score / 2)
+                        if gap <= 1024:
+                            return int(score * 3 / 4)
+                        return score
+
+                    predicted = []
+                    for _ in range(edge_count):
+                        edge = struct.unpack_from("<H", metadata, cursor)[0]
+                        cursor += 2
+                        for _ in range(edge >> 12):
+                            px, pz, direction = struct.unpack_from("<hhH", metadata, cursor)
+                            cursor += 6
+                            dx, dz = px - grid_x, pz - grid_z
+                            bearing = int(math.atan2(dz, dx) * (4096/math.tau)) % 4096
+                            score = weighted(-int(math.hypot(dx, dz)), direction, bearing)
+                            predicted.append((edge & 0xFFF, bearing, weighted(score, camera_angle, bearing)))
+
+                    observed = []
+                    def observe_point(_cpu, _pc, _size, _user):
+                        raw = get("s3") & 0xFFFFFFFF
+                        score = raw if raw < 0x80000000 else raw - 0x100000000
+                        observed.append((get("s4"), word(0x3A46D0), score))
+
+                    watch = cpu.hook_add(UC_HOOK_CODE, observe_point, begin=0x26F7C0, end=0x26F7C0)
+                    run(0x26F1E0, 0x26FA3C)
+                    cpu.hook_del(watch)
+                    assert len(predicted) == 12 and observed == predicted
+                    assert get("s4") == max(predicted, key=lambda point: point[2])[0] == 2
+                    run(0x26FA3C, 0x26FA54)
                     assert get("s7") == 8
                     ranked_groups = struct.unpack("<8I", cpu.mem_read(word(get("sp") + 0x24C), 32))
                     scores = struct.unpack("<8i", cpu.mem_read(get("sp") + 0x220, 32))
@@ -1588,19 +1712,30 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     cells183 = [5302, 5299, 5298, 5300, 5222, 573, 5220, 340, 5216, 341, 5301, 5539, 348, 349]
                     # Two actual portals from resident group 1 lead to cells
                     # published in different updates of the replacement group.
-                    probes183 = []
-                    for source, dest in [(344, 5301), (7657, 349)]:
-                        edge = word(group1_entries[source] + 4)
+                    def portal_segment(source, dest):
+                        edge = word(word(ARRAY + source*4) + 4)
                         while edge and word(edge + 4) != dest:
                             edge = word(edge + 0xC)
                         assert edge
                         vertices = [xyz(edge + 0x10 + j*16) for j in range(4)]
                         mid = tuple(sum(axis)/4 for axis in zip(*vertices))
                         call(0x206350, a0=edge, a1=source, a2=plane, a3=n_addr)
-                        normal183 = xyz(n_addr)
-                        positions = [tuple(c + side*n for c, n in zip(mid, normal183)) for side in (4, -4)]
-                        probes183.append((source, dest, positions))
+                        normal = xyz(n_addr)
+                        positions = [tuple(c + side*n for c, n in zip(mid, normal)) for side in (4, -4)]
+                        return source, dest, positions
 
+                    def check_portals(probes, published_cells):
+                        saved_points = bytes(cpu.mem_read(points, 32))
+                        for source, dest, positions in probes:
+                            for j, pos in enumerate(positions):
+                                cpu.mem_write(points + j*16, struct.pack("<4f", *pos, 1))
+                            call(0x1C1FB8, a0=probe, a1=points, a2=source)
+                            call(0x1C20B8, a0=probe, a1=probe, a2=points + 16)
+                            opened = dest in published_cells
+                            assert get("v0") == int(opened) and word(probe + 0x20) == (dest if opened else source)
+                        cpu.mem_write(points, saved_points)
+
+                    probes183 = [portal_segment(344, 5301), portal_segment(7657, 349)]
                     def assert_replacement_cells(published_count):
                         assert all(word(ARRAY + cell*4) == obj for cell, obj in group1_entries.items())
                         assert all(word(ARRAY + cell*4) == 0 for cell in added)
@@ -1611,15 +1746,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                             assert (obj != 0) == (i < published_count)
                             if obj:
                                 assert word(obj) == cell
-                        saved_points = bytes(cpu.mem_read(points, 32))
-                        for source, dest, positions in probes183:
-                            for j, pos in enumerate(positions):
-                                cpu.mem_write(points + j*16, struct.pack("<4f", *pos, 1))
-                            call(0x1C1FB8, a0=probe, a1=points, a2=source)
-                            call(0x1C20B8, a0=probe, a1=probe, a2=points + 16)
-                            opened = dest in cells183[:published_count]
-                            assert get("v0") == int(opened) and word(probe + 0x20) == (dest if opened else source)
-                        cpu.mem_write(points, saved_points)
+                        check_portals(probes183, cells183[:published_count])
 
                     assert_replacement_cells(0)
                     with iso.open("rb") as disc:
@@ -1731,12 +1858,16 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                             pos += length + 16
                         assert pos == size3 and order and live_entries.keys().isdisjoint(order)
                         assert all(word(ARRAY + cell*4) == 0 for cell in order)
+                        seams = {95: [(3222, 3224), (3227, 3224)], 8: [(402, 7676), (347, 352)]}
+                        probes = [portal_segment(source, dest) for source, dest in seams.get(desired, [])]
+                        check_portals(probes, [])
                         start = len(publications)
                         call(0x2701B0)
                         assert word(group_slot + 4) == 6
                         for published in range(0, len(order), 2):
                             call(0x2701B0)
                             assert publications[start:] == order[:published + 2]
+                            check_portals(probes, order[:published + 2])
                             assert all(word(ARRAY + cell*4) == obj for cell, obj in live_entries.items())
                         assert publications[start:] == order and word(group_slot + 4) == 9
                         assert all(word(ARRAY + cell*4) == obj for cell, obj in live_entries.items())
