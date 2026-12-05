@@ -31,6 +31,10 @@ public class LabelGameplayCells extends GhidraScript {
         }
         name(0x139e50, "DispatchCameraUpdate");
         name(0x139140, "UpdateGameplayCamera");
+        name(0x139668, "StartMissionCameraTransition");
+        name(0x1396f8, "AdvanceMissionCameraTransition");
+        name(0x29dd18, "CountMotionSamplesAndRewind");
+        name(0x29d4e0, "RewindMotionStream");
         name(0x137ae8, "InitGameplayCamera");
         name(0x271e20, "OnMissionBufferReady");
         name(0x273518, "ParseMissionChunks");
