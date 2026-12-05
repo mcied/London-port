@@ -121,11 +121,26 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
         elif ins & 0xFC0007FF == 0x18 and (ins >> 11) & 31:
             # The executed paths consume rd (32-bit index products) only.
             struct.pack_into("<I", text, pos, 0x70000002 | (ins & 0x03FFF800))
-    # R5900 CVT.W.S truncates ordinary finite values. Select the equivalent
-    # generic MIPS instruction at the camera time-to-sample conversion.
-    if scene:
-        assert struct.unpack_from("<I", text, 0x3973C)[0] == 0x46000824
-        struct.pack_into("<I", text, 0x3973C, 0x4600080D)
+    # The EE truncates these finite, in-range values. Generic MIPS CVT.W.S
+    # obeys FCSR, so use TRUNC.W.S with the original source and destination.
+    for pc, original in (
+        (0x13973C, 0x46000824),  # camera motion sample
+        (0x1B265C, 0x460000A4),  # waypoint source cell
+        (0x26E200, 0x46000064),  # bearing in 4096 units per turn
+        (0x26F328, 0x46000064),  # camera heading
+        (0x26F6CC, 0x46000064),  # distance to a streaming candidate
+        (0x27136C, 0x460000E4),  # camera X, Y and Z
+        (0x271378, 0x46000824),
+        (0x271380, 0x46001024),
+        (0x274778, 0x46000064),  # cell parser
+        (0x274794, 0x46000064),
+        (0x2747D4, 0x460000A4),
+        (0x2747DC, 0x46000824),
+        (0x27A284, 0x46000064),  # cutscene keyframe lookup time
+    ):
+        offset = pc - 0x100000
+        assert struct.unpack_from("<I", text, offset)[0] == original
+        struct.pack_into("<I", text, offset, (original & ~0x3F) | 0x0D)
     cpu.mem_write(0x100000, bytes(text))
 
     def get(name):
@@ -466,6 +481,65 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
         SLOT,
     ]
     assert word(reply + 0x44) == 0xFFFFFFFE
+    if cold_pair and not retry_control:
+        # Fork the first outstanding request. A distinct group can occupy the
+        # next slot, and its completion is independent of the earlier read.
+        overlap_ram = bytes(cpu.mem_read(0x100000, 0xD00000))
+        overlap_regs = cpu.context_save()
+        overlap_lanes = high_lanes.copy()
+        first_request = dict(request)
+        first_slot = bytes(cpu.mem_read(SLOT, 0x1C))
+        first_descriptor = bytes(cpu.mem_read(descriptor, 128))
+        call(0x26E050, a0=first, a1=77)
+        assert sends == [(descriptor, 0x70)] and bytes(cpu.mem_read(SLOT, 0x1C)) == first_slot
+        assert word(0x3A4334) == word(0x3A4340) == 0
+        call(0x26E050, a0=2, a1=77)
+        slot_b, desc_b, reply_b = SLOT + 0x1C, descriptor + 128, reply + 128
+        assert sends == [(descriptor, 0x70), (desc_b, 0x70)]
+        assert bytes(cpu.mem_read(descriptor, 128)) == first_descriptor
+        assert bytes(cpu.mem_read(SLOT, 0x1C)) == first_slot
+        assert (word(slot_b), word(slot_b + 4), word(slot_b + 8)) == (2, 4, 77)
+        assert (word(0x3A4334), word(0x3A4340)) == (2, 100)
+        assert (word(desc_b + 0x60), word(desc_b + 0x74), word(desc_b + 0x78)) == (reply_b, 0x26DEB8, slot_b)
+        size_b, buffer_b = word(desc_b + 0x68), word(desc_b + 0x6C)
+        assert (size_b, buffer_b) == (521520, BUFFER + 0x80000)
+        call(0x26E050, a0=2, a1=13)
+        assert len(sends) == 2 and word(slot_b + 8) == 77
+        if pfs_iop:
+            from replay_pfs_iop import PfsWorker
+            second_worker = PfsWorker(iso, cpu, PACK // 2048)
+            second_worker.deliver(desc_b, reply_b)
+        else:
+            with iso.open("rb") as disc:
+                disc.seek(PACK + word(desc_b + 0x64)*2048)
+                cpu.mem_write(buffer_b, disc.read(size_b))
+            write(reply_b + 0x40, 0)
+            write(reply_b + 0x44, 0)
+        call(0x2A1F60)
+        assert callbacks == [(buffer_b, size_b, slot_b)] and word(slot_b + 4) == 5
+        assert checksum_passes == [(0x7D974B76, 0x7D974B76)]
+        assert word(reply + 0x44) == 0xFFFFFFFE and word(0x3AD03C) == size
+        assert bytes(cpu.mem_read(SLOT, 0x1C)) == first_slot
+        assert bytes(cpu.mem_read(descriptor, 128)) == first_descriptor
+        if pfs_iop:
+            second_worker.deliver(descriptor, reply)
+        else:
+            cpu.mem_write(BUFFER, transfer)
+            write(reply + 0x40, 0)
+            write(reply + 0x44, 0)
+        call(0x2A1F60)
+        assert callbacks == [(buffer_b, size_b, slot_b), (BUFFER, size, SLOT)]
+        assert checksum_passes[-1] == (checksum, checksum)
+        assert word(SLOT + 4) == word(slot_b + 4) == 5 and word(0x3AD03C) == 0
+        cpu.mem_write(0x100000, overlap_ram)
+        del overlap_ram
+        cpu.context_restore(overlap_regs)
+        high_lanes[:] = overlap_lanes
+        del sends[1:]
+        callbacks.clear()
+        checksum_passes.clear()
+        request.clear()
+        request.update(first_request)
     # A duplicate group request and a completion poll while busy must have no effect.
     call(0x26E050, a0=first, a1=0)
     call(0x2A1F60)
@@ -793,6 +867,9 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     write(0x3A9A00, 2)
                     run(0x2710E0, 0x26F1E0, ra=RETURN)
                     assert get("a0") == 1 and get("a1") == dest
+                    if dest == 360:
+                        reverse_args = {r: get(r) for r in ("a0", "a1", "a2", "a3", "t0")}
+                        reverse_heading = cpu.reg_read(reg.UC_MIPS_REG_F12)
                     assert word(0x3A4330) == 3
                     cpu.mem_write(0x100000, prior_ram)
                     cpu.context_restore(prior_cpu)
@@ -1392,7 +1469,13 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     assert word(0x38CED4) == get("a1") == 361 and word(0x3A4348) == 360
                     camera_args = {r: get(r) for r in ("a0", "a1", "a2", "a3", "t0")}
                     camera_heading = cpu.reg_read(reg.UC_MIPS_REG_F12)
-                    run(0x26F1E0, 0x2701B0)
+                    run(0x26F1E0, 0x26FA54)
+                    assert get("s7") == 8
+                    ranked_groups = struct.unpack("<8I", cpu.mem_read(word(get("sp") + 0x24C), 32))
+                    scores = struct.unpack("<8i", cpu.mem_read(get("sp") + 0x220, 32))
+                    assert ranked_groups == (1, 2, 183, 6, 57, 3, 94, 93)
+                    assert scores == (0x7FFFFFFF, -13, -185, -187, -219, -261, -370, -236)
+                    run(0x26FA54, 0x2701B0)
                     assert len(sends) == before + 1 and request["path"] == "bigfiles\\2.big"
                     slot2 = request["user"]
                     desc, rpc_size = sends[-1]
@@ -1666,6 +1749,37 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     assert all(word(SLOT + i*0x1C) == group and word(SLOT + i*0x1C + 4) == 9
                                for i, group in enumerate(camera_groups))
                     print("Fixed camera filled all eight slots with 134 resident cells; ninth pass issued no request")
+                    # The cutoff first considers a missing group in the camera's
+                    # category. After retirement the request scans list order.
+                    victim = SLOT + 5*0x1C
+                    for minimum in (-271, -281, -291):
+                        cpu.reg_write(reg.UC_MIPS_REG_F12, reverse_heading)
+                        run(0x26F1E0, 0x26FD74, ra=RETURN, **reverse_args)
+                        desired_list = word(get("sp") + 0x24C)
+                        desired = [word(desired_list + i*4) for i in range(get("s7"))]
+                        assert desired == [1, 2, 183, 57, 94, 93, 95, 8]
+                        assert desired[get("s0")] == 8
+                        scores = get("sp") + 0x220
+                        assert int.from_bytes(cpu.mem_read(scores + get("s0")*4, 4), "little", signed=True) == -280
+                        categories = word(0x3A44C0)
+                        assert cpu.mem_read(categories + 95*12 + 1, 1)[0] == 3
+                        assert cpu.mem_read(categories + 8*12 + 1, 1)[0] == word(0x3A433C) == 0
+                        assert word(0x3A4344) == 1
+                        assert (get("s3") & 0xFFFFFFFF) == word(victim + 8) == (minimum & 0xFFFFFFFF)
+                        if minimum != -291:
+                            run(0x26FD74, 0x26FFD0)
+                            run(0x26FFD0, RETURN)
+                            assert len(sends) == prior and word(victim) == 3 and word(victim + 4) == 9
+                            assert all(word(ARRAY + cell*4) == obj for cell, obj in live_entries.items())
+                    run(0x26FD74, 0x2703E8)
+                    assert get("a0") == victim and word(victim) == 3
+                    run(0x2703E8, 0x26E050)
+                    assert get("a0") == 95 and word(victim) == 0 and word(victim + 4) == 0
+                    run(0x26E050, RETURN)
+                    assert len(sends) == prior + 1 and request["path"] == "bigfiles\\95.big"
+                    assert request["user"] == victim and word(victim + 4) == 4
+                    assert word(sends[-1][0] + 0x6C) == arena + 5*0x80000
+                    print("Changed camera tested group 8 three times, then retired group 3 and requested group 95")
                     for heading, bearing, gap in (
                         (4095, 1, 2), (0, 2048, 2048), (0, 2049, 2047), (1024, 1024, 0),
                     ):
