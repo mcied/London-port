@@ -23,7 +23,7 @@ STACK, RETURN = 0xD01000, 0xD02000
 PACK = 1904394240
 
 
-def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, full_group=False, scene=False):
+def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, full_group=False, scene=False, mission_ready=None):
     cold_pair = cold_pair or full_group
     manifest = json.loads(Path(__file__).with_name("streaming_inputs.json").read_text())
     blobs = {}
@@ -316,7 +316,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
         # EE quadword saves/restores: only low 32-bit scalar register lanes are live here.
         if pc == 0x312688:
             fmt = string(get("a1"))
-            assert fmt in (b"bigfiles\\%d.big", b"%d", b"missions/%d.bin", b"cutseq/mark%i/xmlpack.bin", b"cutseq/frank%i/xmlpack.bin")
+            assert fmt in (br"tegfiles\%d.teg", b"bigfiles\\%d.big", b"%d", b"missions/%d.bin", b"cutseq/mark%i/xmlpack.bin", b"cutseq/frank%i/xmlpack.bin")
             path = fmt % get("a2")
             uc.mem_write(get("a0"), path + b"\0")
             put(v0=len(path), pc=get("ra"))
@@ -339,7 +339,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             callbacks.append((get("a0"), get("a1"), get("a2")))
         elif pc == 0x2A2198:
             checksum_passes.append((get("a3") & 0xFFFFFFFF, get("v1") & 0xFFFFFFFF))
-        elif pc == 0x26DEE0:  # EE ei; interrupt state is outside this replay
+        elif pc in (0x26DEA8, 0x26DEE0):  # EE ei; interrupt state is outside this replay
             put(pc=pc + 4)
         elif pc == 0x311A98 and (get("a0") in (0x3A8A40, 0x3A8A80) or get("ra") == 0x298228):
             length = 32 if get("ra") == 0x298228 else 16
@@ -1371,6 +1371,22 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                 assert len(camera_headers) == 37
                 print("Verified transition flag timing on 37 disc cutscene headers")
             with iso.open("rb") as disc:
+                def deliver_startup_group(desc):
+                    reply, sector, length, buffer, checksum = (word(desc+n) for n in (0x60, 0x64, 0x68, 0x6C, 0x70))
+                    disc.seek(PACK + sector * 2048)
+                    payload = disc.read(length)
+                    if pfs_iop:
+                        worker.deliver(desc, reply)
+                    else:
+                        cpu.mem_write(buffer, payload)
+                        write(reply + 0x40, 0)
+                        write(reply + 0x44, 0)
+                    verified = len(checksum_passes)
+                    call(0x2A1F60)
+                    assert checksum_passes[verified:] == [(checksum, checksum)]
+                    assert bytes(cpu.mem_read(buffer, length)) == payload
+                    return payload
+
                 for mission_number, expected_spawns in mission_cases:
                     # Follow the campaign table from the preceding cutscene slot.
                     campaign = 0x3A9A00
@@ -1456,28 +1472,15 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     assert len(sends) == before_startup + 1
                     assert request["path"] == f"bigfiles\\{expected_group}.big"
                     group_desc, message_size = sends[-1]
-                    group_reply = word(group_desc + 0x60)
-                    group_sector = word(group_desc + 0x64)
                     group_size = word(group_desc + 0x68)
                     group_buffer = word(group_desc + 0x6C)
-                    group_checksum = word(group_desc + 0x70)
                     group_slot = request["user"]
                     assert message_size == 0x70 and word(group_desc + 0x78) == group_slot
                     assert group_slot == SLOT and group_buffer == BUFFER
                     assert word(group_slot + 4) == 4 and word(ARRAY + 360*4) == 0
                     startup_entry = ARRAY + current_cell * 4
                     assert word(startup_entry) == 0
-                    disc.seek(PACK + group_sector*2048)
-                    group_payload = disc.read(group_size)
-                    if pfs_iop:
-                        worker.deliver(group_desc, group_reply)
-                    else:
-                        cpu.mem_write(group_buffer, group_payload)
-                        write(group_reply + 0x40, 0)
-                        write(group_reply + 0x44, 0)
-                    call(0x2A1F60)
-                    assert checksum_passes[-1] == (group_checksum, group_checksum)
-                    assert bytes(cpu.mem_read(group_buffer, group_size)) == group_payload
+                    group_payload = deliver_startup_group(group_desc)
                     assert word(group_slot + 4) == 5 and word(group_slot + 0xC) == group_buffer
                     assert word(startup_entry) == 0
                     run(0x2701E8, 0x27032C, s1=group_slot, s6=1)
@@ -1565,6 +1568,57 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         if update == first_update:
                             assert word(group_slot + 4) == 6 and word(0x3AE33C) == 1
                             assert word(0x3A4330) == 1
+                            if mission_ready == mission_number:
+                                # An isolated continuation from the first publication. Keep additional
+                                # BIG, texture group and scene allocations clear of fixture storage.
+                                arena = 0x1000000
+                                cpu.mem_map(arena, 0x1800000)
+                                write(0x3A44B4, arena)
+                                write(0x3A44B8, arena + 0x1000000)
+                                pool_backing, pool_limit = arena + 0x800000, arena + 0x1000000
+                                call(0x2A5B08, a0=0x3ADD70)  # original pending texture list constructor
+                                slot_files = {group_slot: (group_payload, group_buffer)}
+
+                                def select_parser_payload(_uc, _pc, _size, _user):
+                                    nonlocal active_payload, active_buffer
+                                    slot = get("s1")
+                                    if slot in slot_files:
+                                        active_payload, active_buffer = slot_files[slot]
+
+                                cpu.hook_add(UC_HOOK_CODE, select_parser_payload, begin=0x2701E8, end=0x2701E8)
+                                # The caller enters the real scheduler on every tick. Service each
+                                # completed submission before the next tick in this replay schedule.
+                                expected_files = (
+                                    (99, 98, 102, 92, 173, 693, 691, 1541, 690, 694, 667, 692, 1772)
+                                    if mission_number == 10 else
+                                    (180, 58, 55, 204, 170, 855, 1129, 375, 1749, 376, 372, 374, 1074)
+                                )
+                                for tick in range(len(expected_files) + 1):
+                                    assert word(0x3A4330) == 1 and word(0x3A4348) == current_cell
+                                    before_tick = len(sends)
+                                    run(0x29911C, 0x296114, sp=STACK-0x1000, s2=0x3B0000)
+                                    assert get("v0") == word(startup_entry) and get("v0") != 0
+                                    run(0x296114, 0x299128)
+                                    if tick == len(expected_files):
+                                        assert get("v0") == 1 and len(sends) == before_tick
+                                        assert word(0x3A4330) == 2 and word(0x3AAF00) == 0
+                                        assert word(group_slot + 4) == (6 if mission_number == 10 else 9)
+                                        run(0x299128, 0x2AEF40)
+                                        assert get("a0") == 0 and get("ra") == 0x299138
+                                        print(f"Mission {mission_number} reached phase-4 readiness on tick {tick+1}, "
+                                              f"startup group state {word(group_slot+4)}")
+                                        return
+                                    assert get("v0") == 0 and word(0x3A4330) == 1
+                                    run(0x299128, 0x2994D8)
+                                    assert len(sends) == before_tick + 1
+                                    desc, size = sends[-1]
+                                    callback, slot = word(desc + 0x74), word(desc + 0x78)
+                                    assert size == 0x70 and callback == (0x26DEB8 if tick < 5 else 0x26DE80)
+                                    assert word(slot + 4) == 4 and word(slot) & 0xFFFF == expected_files[tick]
+                                    payload = deliver_startup_group(desc)
+                                    assert word(slot + 4) == 5
+                                    if callback == 0x26DEB8:
+                                        slot_files[slot] = (payload, word(desc + 0x6C))
                             campaign_lookup(0x2994D8)
                             # With mode 2 as a control, the same live cell passes the gate.
                             write(0x3A4330, 2)
@@ -3335,5 +3389,8 @@ if __name__ == "__main__":
     ap.add_argument("--pfs-iop", action="store_true", help="execute PFS.IRX and bridge CD and SIF hardware calls")
     ap.add_argument("--full-group", action="store_true", help="continue through all 23 group-1 cells")
     ap.add_argument("--scene", action="store_true", help="execute scene construction and, with --full-group, deferred retirement")
+    ap.add_argument("--mission-ready", type=int, choices=(10, 11),
+                    help="run the full scene replay to this mission's first successful phase-4 gate")
     args = ap.parse_args()
-    replay(args.iso, args.inputs, args.retry_control, args.cold_pair, args.pfs_iop, args.full_group, args.scene)
+    replay(args.iso, args.inputs, args.retry_control, args.cold_pair, args.pfs_iop,
+           args.full_group or bool(args.mission_ready), args.scene or bool(args.mission_ready), args.mission_ready)
