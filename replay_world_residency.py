@@ -579,6 +579,74 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     cpu.mem_write(0x100000, prior_ram)
                     cpu.context_restore(prior_cpu)
                     high_lanes[:] = prior_lanes
+            # State-6 spawn fragments: owner -> character -> subject source tracker.
+            actor, tracker = 0xCA3000, 0xCA5000
+            write(context + 0x10, actor)
+            write(actor + 0x288, tracker)
+            for offset in (tracker + 0x24, subject + 0x34, subject + 0x114):
+                write(offset, 0x3C8DE8)
+            # Verify actual US disc startup records before using controlled IDs.
+            chunk = 0xCA6000
+            mission_cases = (
+                (0x4B30C, [(0, 3326), (1, 3326)]),
+                (0x4B343, [(0, 3940)]),
+            )
+            with iso.open("rb") as disc:
+                for mission_leaf, expected_spawns in mission_cases:
+                    mission_sector = int.from_bytes(header[mission_leaf:mission_leaf + 3], "little")
+                    mission_size, mission_checksum = struct.unpack_from("<II", header, mission_leaf + 7)
+                    disc.seek(PACK + mission_sector * 2048)
+                    mission = disc.read(mission_size)
+                    assert reduce(xor, (v for v, in struct.iter_unpack("<I", mission)), mission_size) == mission_checksum
+                    pos, spawns = 0, []
+                    while pos < len(mission):
+                        tag, payload_size, index = struct.unpack_from("<8sII", mission, pos)
+                        end = pos + 0x10 + payload_size
+                        assert end <= len(mission)
+                        record = mission[pos:end]
+                        pos = end
+                        if tag != b"startup\0":
+                            continue
+                        assert payload_size == 0x70 and index in (0, 1)
+                        cpu.mem_write(chunk, record)
+                        dest_base = owner + 0xB0 + 0x70*index
+                        other_base = owner + 0xB0 + 0x70*(1 - index)
+                        prior_other = cpu.mem_read(other_base, 0x70)
+                        if index == 0:
+                            # Parser prologue clears owner+0x180 inside slot 1.
+                            prior_other[0x60:0x64] = bytes(4)
+                        call(0x271E20, a0=chunk, a1=len(record), a2=owner)
+                        assert word(owner + 0x98) == chunk and word(owner + 0xA0) == len(record)
+                        run(0x296204, 0x296224)
+                        assert bytes(cpu.mem_read(dest_base, 0x70)) == record[0x10:]
+                        assert cpu.mem_read(other_base, 0x70) == prior_other
+                        spawns.append((index, word(dest_base + 0x68)))
+                    assert spawns == expected_spawns
+            print("Disc startup records populated owner cells 3326 and 3940; slot 1 preserved slot 0")
+            for ident, owner_flag in ((360, 0), (361, 1)):
+                origin = (center[0] + (4 if ident == 360 else -4)*unit[0],
+                          2500.0, center[2] + (4 if ident == 360 else -4)*unit[2])
+                write(owner + 0x114, owner_flag)
+                write(owner + 0x118, ident)
+                cpu.mem_write(owner + 0xB0, struct.pack("<4f", *origin, 1))
+                run(0x2991A8, 0x196AD8)
+                assert get("s4") == actor and get("s5") == owner + 0xB0 and get("s6") == ident
+                # Skip orientation normalization and two transform notifications.
+                run(0x196B5C, 0x196B68)
+                assert word(actor + 0xE8) == word(actor + 0xEC) == ident
+                run(0x196C10, 0x196C44)
+                assert word(tracker + 0x20) == ident and xyz(tracker + 0x10)[1] == 2575
+                put(sp=STACK)
+                run(0x299278, 0x2992B0, s6=0x3B0000, s2=STACK + 0x10, fp=0x3B0000)
+                assert xyz(STACK + 0x10)[1] == 2800
+                # Resume after the subject state reset; its dispatch table is supplied.
+                run(0x2992B8, 0x2992F8)
+                assert word(subject + 0x30) == word(subject + 0x110) == ident
+                assert xyz(subject + 0x100)[1] == 2800
+                run(0x1395EC, 0x1395FC, s2=subject, s3=subject + 0xF0)
+                call(0x213988, a0=subject)
+                assert word(0x38CED4) == ident
+            print("Startup owner IDs 360 and 361 reached the gameplay reader through character and subject trackers")
             for flag, ident in ((0, 361), (1, 0), (1, 0xFFFFFFFF)):
                 write(subject + 0x130, flag)
                 write(subject + 0x150, ident)
