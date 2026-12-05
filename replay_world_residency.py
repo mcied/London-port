@@ -321,9 +321,10 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
             checksum_passes.append((get("a3") & 0xFFFFFFFF, get("v1") & 0xFFFFFFFF))
         elif pc == 0x26DEE0:  # EE ei; interrupt state is outside this replay
             put(pc=pc + 4)
-        elif pc == 0x311A98 and get("a0") in (0x3A8A40, 0x3A8A80):
-            assert get("a1") == 0 and get("a2") == 16
-            uc.mem_write(get("a0"), bytes(16))
+        elif pc == 0x311A98 and (get("a0") in (0x3A8A40, 0x3A8A80) or get("ra") == 0x298228):
+            length = 32 if get("ra") == 0x298228 else 16
+            assert get("a1") == 0 and get("a2") == length
+            uc.mem_write(get("a0"), bytes(length))
             put(v0=get("a0"), pc=get("ra"))
         elif pc == 0x29DDB0 and get("ra") == 0x2A6B04:
             assert get("a0") == 64 and 0 < get("a1") < 0x20000
@@ -2194,9 +2195,6 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     write(mover + 0x74, 1)
                     write(mover + 0x1CC, 0)
                     write(collision + 0x20, 362)
-                    write(collision + 0xA4, hit_object)
-                    write(collision + 0xA8, 1)
-                    write(hit_object + 0x70, 0x3F800000)
                     write(hit_object + 0xF0, hit_transform)
                     write(hit_object + 0xF4, hit_state)
                     write(hit_state + 0xC24, 0xDA4000)
@@ -2204,7 +2202,29 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                     write(collision + 0x58, 0)
                     run(0x168924, 0x16892C, fp=mover, sp=STACK)
                     assert word(mover + 0x50) == 0 and word(collision + 0x20) == 362
-                    write(collision + 0x58, 0x200)
+                    # Test the actor against the four XZ footprint edges, then pass the
+                    # queued vehicle through the collision tracker's original sweep.
+                    cpu.mem_write(hit_state + 0x930, struct.pack("<16f",
+                        -10, 0, -10, 1, 10, 0, -10, 1, 10, 0, 10, 1, -10, 0, 10, 1))
+                    contact_query = 0xDA5000
+                    write(contact_query + 0x20, 362)
+                    for x, speed, inside, fast in ((11, 5, False, False),
+                                                  (10, 4.999, True, False), (0, 5, True, True)):
+                        write(collision + 0xC8, 0)
+                        cpu.mem_write(mover + 0x330, struct.pack("<4f", x, 0, 0, 1))
+                        run(0x2D3C30, 0x2D3D04 if inside else 0x2D3E74,
+                            fp=STACK-0x200, s5=mover, s7=hit_object, sp=STACK)
+                        assert word(collision + 0xC8) == (hit_object if inside else 0)
+                        cpu.mem_write(hit_object + 0x70, struct.pack("<4f", speed, 0, 0, 0))
+                        call(0x1C26E8, a0=collision, a1=collision, a2=contact_query)
+                        assert word(collision + 0x58) == (0x200 if inside else 0)
+                        assert word(collision + 0xA8) == int(fast) and word(collision + 0xC8) == 0
+                        if inside:
+                            assert word(collision + 0x50) == 1 and word(collision + 0xA4) == hit_object
+                        if not fast:
+                            run(0x168924, 0x16892C, fp=mover, sp=STACK)
+                            assert word(mover + 0x50) == 0 and word(collision + 0x20) == 362
+
                     run(0x168924, 0x1692E4, fp=mover, sp=STACK)
                     assert word(mover + 0x50) == 0x12 and word(collision + 0x20) == 362
                     run(0x1692E4, 0x16A278)
@@ -2564,19 +2584,60 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         assert get("s3") & 0xFFFFFFFF == intermediate & 0xFFFFFFFF
                         run(0x26F728, 0x26F78C)
                         assert get("s3") & 0xFFFFFFFF == final & 0xFFFFFFFF
-                    # The separate prefix-reservation path retires a resident slot by index.
-                    # Use a one-primary, zero-secondary prefix on the restored eight-slot view.
-                    put(sp=STACK)
-                    call(0x2823F0, a0=1, a1=0)
-                    run(0x282408, 0x2703E8, ra=RETURN)
-                    assert get("a0") == SLOT and word(SLOT) == 1 and word(SLOT + 4) == 9
-                    run(0x2703E8, RETURN)
-                    assert get("v0") & 0xFFFFFFFF == 0xFFFFFFFF and word(SLOT + 4) == 0
-                    assert all(word(ARRAY + cell*4) == 0 for cell in published_by_group[1])
-                    assert word(ARRAY + actor_cell*4) == live_entries[actor_cell]
-                    call(0x282408)
-                    assert get("v0") == 0 and word(SLOT) == 0xFFFF and word(SLOT + 4) == 10
-                    print("Explicit one-slot reservation retired camera group 1 and reserved its slot on retry")
+                    # Start at the frame loop's indirect callback and return to its caller.
+                    def dispatch_frame():
+                        run(0x29A188, 0x29A1A0, sp=STACK, s6=0x3B0000, s5=0x3A0000, s2=0)
+
+                    # Seed the active camera tracker through its original setter and publisher.
+                    cpu.mem_write(points, struct.pack("<4f", *source_pos, 1))
+                    call(0x1C1FB8, a0=subject + 0x130, a1=points, a2=361)
+                    call(0x213988, a0=subject)
+                    assert word(0x38CED4) == 361 and word(ARRAY + 361*4)
+                    overlay = 0xC83500
+                    write(0x392520, overlay)
+                    write(0x392704, 0)
+                    write(0x3AAE4C, 0)
+                    write(0x3AB25C, 0x296F30)
+                    write(overlay + 0xC, 127)
+                    dispatch_frame()
+                    assert word(0x3AB25C) == 0x296F30
+                    write(overlay + 0x34, 1)
+                    cpu.mem_write(overlay + 0x30, bytes([32]))
+                    cpu.mem_write(0x3741F8, struct.pack("<2f", 60, 1/60))
+                    call(0x243F80, a0=overlay)
+                    assert word(overlay + 0xC) == 128 and word(overlay + 0x34) == 0
+                    # Real campaign slots select distinct callbacks and cutscene reservation counts.
+                    write(0x3A4330, 0)
+                    for row, slot, callback, table_id, counts in (
+                        (9, 1, 0x2970D8, None, None), (28, 0, 0x2979F0, None, None),
+                        (13, 0, 0x298018, 11, (0, 0)), (9, 2, 0x298018, 8, (1, 4)),
+                    ):
+                        write(0x3A9A0C, row)
+                        write(0x3A9A10, slot)
+                        write(0x3AB25C, 0x296F30)
+                        dispatch_frame()
+                        assert word(0x3AB25C) == callback
+                        if counts is None:
+                            continue
+                        assert word(0x3A9A18) == table_id
+                        write(0x3AAFF0, 1)
+                        dispatch_frame()
+                        assert (word(0x3A6C48), word(0x3A6C4C)) == counts
+                        if counts[0]:
+                            assert word(0x3AAFF0) == 1 and word(SLOT + 4) == 0
+                            assert all(word(ARRAY + cell*4) == 0 for cell in published_by_group[1])
+                            assert word(ARRAY + actor_cell*4) == live_entries[actor_cell]
+                            dispatch_frame()
+                            assert word(SLOT) == 0xFFFF and word(SLOT + 4) == 10
+                        else:
+                            assert all(word(ARRAY + cell*4) == obj for cell, obj in live_entries.items())
+                        assert word(0x3AAFF0) == 2
+                        assert word(subject + 0x150) == word(0x38CED4) == 361
+                    # The next frame enters phase 2 with camera ID 361 still cached.
+                    run(0x29A188, 0x2FFA70, sp=STACK, s6=0x3B0000, s5=0x3A0000, s2=0)
+                    assert get("ra") == 0x2982D8 and word(ARRAY + 361*4) == 0
+                    assert word(subject + 0x150) == word(0x38CED4) == 361
+                    print("Campaign cutscene ID 11 kept all slots; ID 8 retired camera group 1 and reserved slot 0")
                     cpu.mem_unmap(arena, 0x800000)
                     pool_limit = BUFFER
                     for seq, original_len in zip(observed2, lengths2):
