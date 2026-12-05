@@ -486,8 +486,16 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                 high_lanes[:] = saved_lanes
                 del sends[before:]
                 request.clear()
-                write(0x3A4348, current_cell)
-                run(0x271564, 0x2715D0, v0=0x3A0000, s5=0x3A0000)
+                owner = 0xC94000
+                write(owner + 0x118, current_cell)
+                write(owner + 0xC4, 0x3FC90FDA)
+                write(0x3A9A14, 0x23)
+                write(0x3AE33C, 1)
+                call(0x296090, a0=owner)
+                assert get("v0") == 0 and len(sends) == before
+                assert word(0x3A4348) == current_cell and word(0x3A434C) & 0x7FFFFFFF == 0
+                assert word(0x3A4330) == 1 and word(0x3AAF00) == 1
+                call(0x296090, a0=owner)
                 assert len(sends) == before + 1 and request["path"] == f"bigfiles\\{next_group}.big"
                 assert request["user"] == SLOT + 0x1C and word(SLOT + 4) == 9
                 assert word(ARRAY + 360 * 4) and word(ARRAY + 361 * 4)
