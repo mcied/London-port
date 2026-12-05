@@ -487,3 +487,9 @@ The campaign test separately resumes at the original phase-2 filename branch wit
 ### The cutscene camera header and the cached cell
 
 After the original mark7 read passes its checksum, the record reader consumes all nine leading CHARVIS records and reaches the CAM_DAT record. The replay matches the header bytes to the local disc and observes the original copy to cutscene +0x1474. Cell 361 still has no resident object and both the camera tracker and published camera ID remain 361 at that boundary. The diagnostic ends before camera-track playback.
+
+### Original OutCar event and the effects-file read
+
+The original animation decoder maps the retail OutCar tag to event 20. Its handler clears the actor's exit flag and keeps the attachment pointer while it reads the embedded tracker and writes the primary ID and both mirrors. With the vehicle's outer ID fixed at 361, a resident embedded ID 361 gives three IDs of 361. Retired 362, zero and -1 each give three IDs of zero. This event is separate from the later clip-driven detach that clears the attachment.
+
+The phase-2 cleanup diagnostic supplies empty effects pools and idle DMA state, then lets the original EE request read CUTfx.txt. The 95,627-byte transfer has a direct portion of 95,616 bytes and an 11-byte reply tail. The original completion code assembles the file and verifies its checksum. Camera cell 361 is still cached with no resident object at the return from that read. The mark7 archive test starts separately at the filename branch, after this effects-parser boundary.
