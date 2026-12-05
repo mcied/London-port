@@ -3450,6 +3450,35 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                                 assert word(priority[selected]) == 0x7FFFFFFF
                                 other_group = 2 if selected == 3 else 3
                                 assert word(priority[other_group]) != 0x7FFFFFFF
+                                # Retirement edits objects in the group buffers outside the main RAM snapshot.
+                                group_arena = bytes(cpu.mem_read(arena, 0x800000))
+                                ee_scratch = bytes(cpu.mem_read(0x70000000, 0x4000))
+                                send_count, prior_request = len(sends), request.copy()
+                                old_group, slot_index, score, cell_count = (
+                                    (2, 1, -245, 17) if selected == 3 else (94, 6, -4, 10)
+                                )
+                                victim_slot = SLOT + 0x1C * slot_index
+                                removed = published_by_group[old_group]
+                                assert len(removed) == cell_count and all(word(ARRAY + cell*4) for cell in removed)
+                                assert word(victim_slot) == old_group and word(victim_slot + 4) == 9
+                                run(0x26FB08, 0x2703E8)
+                                assert get("a0") == victim_slot
+                                run(0x2703E8, 0x26E050)
+                                assert (get("a0"), get("a1") & 0xFFFFFFFF) == (1, score & 0xFFFFFFFF)
+                                assert word(victim_slot) == 0 and word(victim_slot + 4) == 0
+                                assert all(word(ARRAY + cell*4) == 0 for cell in removed)
+                                run(0x26E050, RETURN)
+                                assert len(sends) == send_count + 1 and request["path"] == r"bigfiles\1.big"
+                                assert request["user"] == victim_slot and request["callback"] == 0x26DEB8
+                                assert word(victim_slot) == 1 and word(victim_slot + 4) == 4
+                                assert (word(0x3A4334), word(0x3A4338), word(0x3A4340)) == (1, 0, 100)
+                                assert word(ARRAY + rendered_id*4) and word(SLOT + 4) == 10
+                                cpu.mem_write(arena, group_arena)
+                                cpu.mem_write(0x70000000, ee_scratch)
+                                del group_arena, ee_scratch
+                                del sends[send_count:]
+                                request.clear()
+                                request.update(prior_request)
                             pool_backing = vehicle_pool
                             cpu.mem_write(0x100000, mode_ram)
                             cpu.context_restore(mode_regs)
@@ -3470,6 +3499,7 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                         del mode_ram
                     print("Missing vehicle camera moves preserved rendered cell 398. DDBUS recovery rendered 362.")
                     print("Active streaming gave group 3 or 2 top priority. Startup used group 1 in both cases.")
+                    print("Both streaming steps requested group 1. Camera cell 398 retired group 2, and 362 retired group 94.")
                     print("Regular vehicle tick rendered 398 or retained 362. The gameplay reader then stored the rendered ID.")
                     print("DDBUS update recovered cell 362 from the vehicle pose only with an invalid tracker")
                     print("First vehicle tick looked up the updated vehicle ID or the preserved camera ID by mode")
