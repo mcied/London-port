@@ -1537,6 +1537,23 @@ def replay(iso, inputs, retry_control=False, cold_pair=False, pfs_iop=False, ful
                             assert get("a0") == 0 and get("ra") == 0x299138
                         cpu.context_restore(regs)
 
+                    # Isolate the selector's final ready store, which runs
+                    # before the parser tick and the campaign's cell lookup.
+                    pending_fields = (0x3A4334, 0x3A4338, 0x3A4358)
+                    pending_values = [word(addr) for addr in pending_fields]
+                    pending_regs = cpu.context_save()
+                    for pending, next_mode in (
+                            ((0, 0, 0), 2), ((1, 0, 0), 1), ((0, -1, 0), 1), ((0, 0, 1), 1)):
+                        for addr, value in zip(pending_fields, pending):
+                            write(addr, value)
+                        write(0x3A4330, 1)
+                        run(0x271600, 0x27161C, v0=pending[0], s3=0x3A0000, s6=0x3A0000, s7=0x3A0000)
+                        assert word(0x3A4330) == next_mode
+                    for addr, value in zip(pending_fields, pending_values):
+                        write(addr, value)
+                    write(0x3A4330, 1)
+                    cpu.context_restore(pending_regs)
+
                     assert word(0x3AAF00) == 1
                     campaign_lookup(0x2994D8)
                     first_update = {10: 1, 11: 3}[mission_number]
