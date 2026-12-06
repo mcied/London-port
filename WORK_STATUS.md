@@ -207,6 +207,10 @@ The retained Windows street prototype passed two isolated default launches and i
 
 The visible Windows prototype loads its street, but desktop automation could not focus the window after two attempts. The local controls launcher now records isolated startup and shutdown logs for a hands-on test. The packaging preflight found both stage cook maps unchanged and the UE 5.8.3 build tools present. A fresh package and physical controls remain open.
 
+For the independently authored movement sandbox, source-only PR #27 now supports hash verification of a saved Windows package and replay without rebuilding. PowerShell 7 reproduced all seven input observations and verified both prior logs and eight package files. PR #28 carries the two-run PS2 capture intake instructions and comparator.
+
+The local retained Windows street prototype passed exact-map boot, map audio registration and clean exit twice in a new launcher check. All 48 retained file hashes matched. The launcher records the package and log identity for a future hands-on session. Physical device input, a fresh street package from staged source, native macOS and Jason's independent PS2 capture remain pending.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
