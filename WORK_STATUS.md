@@ -163,6 +163,8 @@ The relocated fifth frame restores the entity cache from 361 to 360 at original 
 
 With identical neutral pad input, original one-, two-, and three-tick wakes advance the relocated actor animation to 4.5, 5.0, and 5.5 and produce distinct XYZ. The near and farther portal placements both select camera cell 360 and publish [360, 361] without loader calls or resident-slot writes. Authored camera selector 361 changes the visible list while the actor stays in 360. The frame-481 stop is the replay fixture's backing limit. Independent original allocator controls verify the predicted 4,472-byte growth request and the fit, partial, recycled-tail, and retry paths.
 
+A second held-right sample after the portal crossing accepts phase 2 in frame six. The neutral fork stays in phase 0 and writes different actor coordinates. The relocated replay continues through frame 38 with component and cached cell 360. The original draw trace identifies 41 registry removals on frame four and a separate frame-five resource initialization path. It rebuilds 39 vector W lanes whose values already matched. Deferred-interrupt controls verify that the original timer accumulates pending ticks until the frame wait clears.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
