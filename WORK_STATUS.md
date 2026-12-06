@@ -151,6 +151,8 @@ The original adjacent-cell wall slide agrees with the independent response withi
 
 The bounded replay carries original pending phase state across frames five and six. The first held-right input proposes phase 2 and restores phase 0 while recording one pending sample. After presentation, queue drain and the next modeled timer, a second held-right sample accepts phase 2 and produces different live XYZ from the neutral control. Both animation samples reach 5.0.
 
+The bounded replay now carries alternating pad input through frame 10. Separately, an authored fourth-frame placement drives the original portal movement from collision cell 361 into 360, with the farther control remaining in 361. The crossing is inside the original portal quad and the component store is verified. The entity cache retains cell 361 at camera entry.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
