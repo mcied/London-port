@@ -195,6 +195,13 @@ void AMovementSandboxMode::StartPlay()
     {
         GetWorldTimerManager().SetTimerForNextTick(this, &AMovementSandboxMode::StartControlSmoke);
     }
+    else if (FParse::Param(FCommandLine::Get(), TEXT("MovementSandboxGamepadSmoke")))
+    {
+        GamepadStick = FVector2D(0.8, 0.0);
+        GamepadStepTimer = GetWorldTimerManager().SetTimerForNextTick(this, &AMovementSandboxMode::StepGamepadSmoke);
+        FTimerHandle Timer;
+        GetWorldTimerManager().SetTimer(Timer, this, &AMovementSandboxMode::CheckGamepadStrafe, 1.0f, false);
+    }
 }
 
 void AMovementSandboxMode::StartControlSmoke()
@@ -309,4 +316,100 @@ void AMovementSandboxMode::CheckReset()
         return;
     }
     UE_LOG(LogTemp, Display, TEXT("MovementSandbox smoke: reset X=%.3f; passed"), Position.X);
+}
+
+void AMovementSandboxMode::StepGamepadSmoke()
+{
+    APlayerController* Controller = GetWorld()->GetFirstPlayerController();
+    if (Controller)
+    {
+        const FInputDeviceId Device = FInputDeviceId::CreateFromInternalId(0);
+        Controller->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::Gamepad_LeftX, IE_Axis, GamepadStick.X, 1, Device));
+        Controller->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::Gamepad_LeftY, IE_Axis, GamepadStick.Y, 1, Device));
+    }
+
+    GamepadStepTimer = GetWorldTimerManager().SetTimerForNextTick(this, &AMovementSandboxMode::StepGamepadSmoke);
+}
+
+const APawn* AMovementSandboxMode::FindGamepadSmokePawn() const
+{
+    const APlayerController* Controller = GetWorld()->GetFirstPlayerController();
+    const APawn* Pawn = Controller ? Controller->GetPawn() : nullptr;
+    if (!Pawn)
+    {
+        UE_LOG(LogTemp, Error, TEXT("MovementSandbox gamepad smoke: no possessed pawn"));
+    }
+    return Pawn;
+}
+
+void AMovementSandboxMode::CheckGamepadStrafe()
+{
+    const APawn* Pawn = FindGamepadSmokePawn();
+    if (!Pawn)
+    {
+        return;
+    }
+    const FVector Position = Pawn->GetActorLocation();
+    // The central barrier extends to Y=105 and the pawn radius is 34.
+    if (!FMath::IsNearlyEqual(Position.X, StartLocation.X, 2.0) || Position.Y < 145.0 || Position.Y > 250.0)
+    {
+        UE_LOG(LogTemp, Error, TEXT("MovementSandbox gamepad smoke: strafe failed, got %s"), *Position.ToString());
+        return;
+    }
+
+    UE_LOG(LogTemp, Display, TEXT("MovementSandbox gamepad smoke: strafe X=%.3f Y=%.3f"), Position.X, Position.Y);
+    GamepadStick = FVector2D(0.0, 1.0);
+    FTimerHandle Timer;
+    GetWorldTimerManager().SetTimer(Timer, this, &AMovementSandboxMode::CheckGamepadBypass, 1.45f, false);
+}
+
+void AMovementSandboxMode::CheckGamepadBypass()
+{
+    const APawn* Pawn = FindGamepadSmokePawn();
+    if (!Pawn)
+    {
+        return;
+    }
+    const FVector Position = Pawn->GetActorLocation();
+    // A center path blocks near X=9. X>125 places the whole pawn beyond the barrier.
+    if (Position.X < 125.0 || Position.Y < 145.0 || Position.Y > 290.0)
+    {
+        UE_LOG(LogTemp, Error, TEXT("MovementSandbox gamepad smoke: bypass failed, got %s"), *Position.ToString());
+        return;
+    }
+
+    UE_LOG(LogTemp, Display, TEXT("MovementSandbox gamepad smoke: bypass X=%.3f Y=%.3f"), Position.X, Position.Y);
+    GamepadStick = FVector2D::ZeroVector;
+    FTimerHandle Timer;
+    GetWorldTimerManager().SetTimer(Timer, this, &AMovementSandboxMode::SampleGamepadRelease, 0.35f, false);
+}
+
+void AMovementSandboxMode::SampleGamepadRelease()
+{
+    const APawn* Pawn = FindGamepadSmokePawn();
+    if (!Pawn)
+    {
+        return;
+    }
+    GamepadReleasedPosition = Pawn->GetActorLocation();
+    FTimerHandle Timer;
+    GetWorldTimerManager().SetTimer(Timer, this, &AMovementSandboxMode::CheckGamepadRelease, 0.3f, false);
+}
+
+void AMovementSandboxMode::CheckGamepadRelease()
+{
+    GetWorldTimerManager().ClearTimer(GamepadStepTimer);
+    const APawn* Pawn = FindGamepadSmokePawn();
+    if (!Pawn)
+    {
+        return;
+    }
+    const FVector Position = Pawn->GetActorLocation();
+    if (!Position.Equals(GamepadReleasedPosition, 1.0))
+    {
+        UE_LOG(LogTemp, Error, TEXT("MovementSandbox gamepad smoke: release drift, got %s"), *Position.ToString());
+        return;
+    }
+
+    UE_LOG(LogTemp, Display, TEXT("MovementSandbox gamepad smoke: stationary X=%.3f Y=%.3f; passed"), Position.X, Position.Y);
 }

@@ -57,5 +57,15 @@ private:
     void SampleReleasedPosition();
     void CheckReleaseAndLook();
     void CheckReset();
+    void StepGamepadSmoke();
+    const APawn* FindGamepadSmokePawn() const;
+    void CheckGamepadStrafe();
+    void CheckGamepadBypass();
+    void SampleGamepadRelease();
+    void CheckGamepadRelease();
+
+    FTimerHandle GamepadStepTimer;
+    FVector2D GamepadStick = FVector2D::ZeroVector;
+    FVector GamepadReleasedPosition = FVector::ZeroVector;
     double ReleasedX = 0.0;
 };
