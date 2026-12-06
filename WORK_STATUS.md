@@ -181,6 +181,12 @@ The separate camera-cell 361 break test verifies the exact observed request in b
 
 The mode0 replay preserves all rows through frame 759. In frame 760 the first edge-root pair executes, then a later pair reaches the same divide with a small nonzero numerator and a zero denominator. Isolated original checks confirm the root bounds reject the signed EE maximum for both cases. A longer replay is testing the scoped extension.
 
+The bounded original mode0 replay passed the frame-760 edge-root frontier and completed its frame-1024 target. It checks 1,018 consecutive carried frames, all 128 queue slots, and 890 matching slot/display pairs 128 frames apart. Every carried row through frame 759 is unchanged. The signed saturation model is limited to the observed source division sites and associated checks.
+
+The original stream receive dispatcher handles an authored completion message through its registered EE handler. On a preserved frame-memory fork with verified SDK BSS initialized, four controls return from original asynchronous submission into frame-five pad handling and commit the same actor XYZ. The modeled DMA outcomes differ in request ownership, while the original outer game code marks the pending queue and advances pad processing in all four. No original IOP execution is claimed.
+
+A guarded selector-361 replay initializes the original heap headers and appends one original destructor to three prior callbacks. It verifies no uninitialized header reads and preserves protected geometry bytes. Later allocation within the reserved span, along with physical rendering and hardware timing, remains open.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
