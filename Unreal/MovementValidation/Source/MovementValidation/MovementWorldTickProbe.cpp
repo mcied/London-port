@@ -31,6 +31,7 @@ void AMovementWorldTickProbe::Tick(float DeltaSeconds)
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Containers/ArrayView.h"
 #include "CoreGlobals.h"
 #include "Engine/Engine.h"
 #include "Engine/EngineBaseTypes.h"
@@ -47,23 +48,54 @@ constexpr float FixedDt = 1.0f / 60.0f;
 constexpr float MixedDt[] = {1.0f / 120.0f, 1.0f / 60.0f, 1.0f / 40.0f};
 constexpr double Speed = 240.0;
 constexpr double MaxWallX = 77.0;
+
+float FixedStep(int32)
+{
+    return FixedDt;
+}
+
+float MixedStep(int32 Frame)
+{
+    return MixedDt[(Frame - 1) % UE_ARRAY_COUNT(MixedDt)];
+}
+
+float HitchStep(int32 Frame)
+{
+    if (Frame == 19)
+    {
+        return 1.0f / 30.0f;
+    }
+    if (Frame >= 20 && Frame <= 21)
+    {
+        return 1.0f / 120.0f;
+    }
+    return FixedDt;
+}
+
 struct FTickCase
 {
     const TCHAR* Name;
-    bool Mixed;
+    float (*Step)(int32 Frame);
     bool Wall;
+    int32 FirstBlockingFrame;
 };
-constexpr FTickCase Cases[] = {
-    {TEXT("free_fixed"), false, false},
-    {TEXT("free_mixed"), true, false},
-    {TEXT("wall_fixed"), false, true},
-    {TEXT("wall_mixed"), true, true},
+constexpr FTickCase StandardCases[] = {
+    {TEXT("free_fixed"), FixedStep, false, INDEX_NONE},
+    {TEXT("free_mixed"), MixedStep, false, INDEX_NONE},
+    {TEXT("wall_fixed"), FixedStep, true, 20},
+    {TEXT("wall_mixed"), MixedStep, true, 20},
+};
+constexpr FTickCase HitchCases[] = {
+    {TEXT("wall_hitch"), HitchStep, true, 19},
 };
 
 class FMovementTickCases : public IAutomationLatentCommand
 {
 public:
-    explicit FMovementTickCases(FAutomationTestBase& InTest) : Test(InTest) {}
+    FMovementTickCases(FAutomationTestBase& InTest, TConstArrayView<FTickCase> InCases, const TCHAR* InCsvName)
+        : Test(InTest), Cases(InCases), CsvName(InCsvName)
+    {
+    }
 
     virtual ~FMovementTickCases() override
     {
@@ -93,13 +125,13 @@ public:
         }
 
         Test.TestEqual(FString::Printf(TEXT("%s first blocking frame"), Case.Name), FirstHit,
-                       Case.Wall ? 20 : INDEX_NONE);
+                       Case.FirstBlockingFrame);
         Test.TestTrue(FString::Printf(TEXT("%s elapsed world time"), Case.Name),
                       FMath::IsNearlyEqual(PreviousTime - StartTime, 0.8, 1e-6));
         Test.TestTrue(FString::Printf(TEXT("%s final displacement"), Case.Name),
                       FMath::IsNearlyEqual(PreviousX, Case.Wall ? MaxWallX : 192.0, Case.Wall ? 1.0 : 1e-4));
         DestroyScratchWorld();
-        if (++CaseIndex < UE_ARRAY_COUNT(Cases))
+        if (++CaseIndex < Cases.Num())
         {
             return false;
         }
@@ -107,7 +139,7 @@ public:
         {
             const FString Directory = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("MovementValidation"));
             IFileManager::Get().MakeDirectory(*Directory, true);
-            const FString Path = FPaths::Combine(Directory, TEXT("world_tick_telemetry.csv"));
+            const FString Path = FPaths::Combine(Directory, CsvName);
             Test.TestTrue(TEXT("Write world tick telemetry"),
                           FFileHelper::SaveStringToFile(Csv, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
         }
@@ -164,8 +196,8 @@ private:
 
     bool RunStep(const FTickCase& Case)
     {
-        const float SubmittedDt = Case.Mixed ? MixedDt[Frame % UE_ARRAY_COUNT(MixedDt)] : FixedDt;
         ++Frame;
+        const float SubmittedDt = Case.Step(Frame);
         World->Tick(LEVELTICK_All, SubmittedDt);
         const FMovementWorldTickSample& Sample = Pawn->GetSample();
         if (!Test.TestTrue(FString::Printf(TEXT("%s frame %d native tick"), Case.Name, Frame),
@@ -211,6 +243,8 @@ private:
     }
 
     FAutomationTestBase& Test;
+    TConstArrayView<FTickCase> Cases;
+    const TCHAR* CsvName;
     UWorld* World = nullptr;
     AMovementWorldTickProbe* Pawn = nullptr;
     uint64 LastEngineFrame = TNumericLimits<uint64>::Max();
@@ -229,7 +263,18 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMovementWorldTickTest, "MovementValidation.Col
 
 bool FMovementWorldTickTest::RunTest(const FString& Parameters)
 {
-    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FMovementTickCases>(*this));
+    FAutomationTestFramework::Get().EnqueueLatentCommand(
+        MakeShared<FMovementTickCases>(*this, MakeArrayView(StandardCases), TEXT("world_tick_telemetry.csv")));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMovementWorldTickHitchTest, "MovementValidation.Collision.WorldTickHitch",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMovementWorldTickHitchTest::RunTest(const FString& Parameters)
+{
+    FAutomationTestFramework::Get().EnqueueLatentCommand(
+        MakeShared<FMovementTickCases>(*this, MakeArrayView(HitchCases), TEXT("world_tick_hitch_telemetry.csv")));
     return true;
 }
 

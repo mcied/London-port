@@ -46,6 +46,8 @@ def audit(path):
             contact_frames.append(frame)
             require(0 <= fraction < 1, f"{label} has an incorrect blocking fraction")
             require(0 <= accepted <= requested, f"{label} moved outside the requested interval")
+            require(abs(accepted - requested * fraction) <= POSITION_TOLERANCE_CM,
+                    f"{label} displacement disagrees with its blocking fraction")
             require(CONTACT_X_CM - 1 <= after <= CONTACT_X_CM + POSITION_TOLERANCE_CM,
                     f"{label} rested outside the contact band")
         else:
