@@ -167,6 +167,10 @@ A second held-right sample after the portal crossing accepts phase 2 in frame si
 
 The original bounded mode0 replay passes the former allocator limit, verifies through frame 539, and captures both zero operands at the frame-540 collision divide. An EE-aware arithmetic control preserves all 2,388 prior finite collision receipts and resolves 24 separated stationary sweep cases. The 12 remaining overlap cases stay excluded. The independently relocated replay reaches frame 262 with cell 360 retained. An isolated heap startup also verifies the original cold allocation, sentinels, single callback registration, and warm reuse under an authored kernel reply.
 
+The bounded mode0 replay preserves the prior frame-539 results and verifies through frame 759, with 753 carried frames, all 128 queue slots, and 625 matching pairs 128 frames apart. A scoped PS2 arithmetic model passes the frame-540 zero-motion divide. The next host stop is the distinct edge-collision divide at original 0x1CFE78 in frame 760. Independent stationary controls preserve 2,388 earlier finite receipts and resolve 36 additional cases within the interpreter.
+
+The relocated collision component stays on its original side of the portal plane through frames 7–10 even as the actor origin changes sides in frame nine. Original sweep candidates include the adjacent cell, with a shape query against its resident header in frame eight. Separate stream controls identify original active-request suppression and verify the arguments before a new asynchronous submission. IOP transport and completion remain unverified. These results use authored inputs and bounded source execution.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
