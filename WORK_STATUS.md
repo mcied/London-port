@@ -157,6 +157,8 @@ v139–v144 verify the retained mode0 replay through frame 64, including a held-
 
 The bounded mode0 replay reaches frame 262 with original worker and timer paths under modeled pad and hardware replies. An independent receipt audit verifies 256 consecutive rows, all 128 queue slots, and matching slot/display pairs at a 128-frame interval. At frame 237 the original periodic routine tests elapsed time against 4.0 and resets its accumulator. Separately, moving the fixture command-pool startup before classification preserves both slabs and removes the owned node with a 236-to-235 live-count transition. The neutral-input portal still migrates component cell 361 to 360 while the entity cache remains 361.
 
+The authored portal movement now continues through original fourth-frame presentation and the timer into frame five. The relocated camera path performs 41 virtual removals, models seven scratchpad DMA completions, and publishes 47 jobs. The original worker drains the queue to 57/57 with collision component cell 360 and entity cache 361. Separate timing checks verify modulo-32-bit clock rollover and a 0.2-second upper clamp. Authored periodic-list controls also distinguish empty, inactive, failed lookup, scheduler match, and the removal call boundary.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
