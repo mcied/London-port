@@ -191,6 +191,8 @@ The standalone Unreal MovementValidation project builds and passes its Windows U
 
 A second Windows Unreal automation test verifies separate actor and collision-center crossings across a synthetic plane. The centered control crosses with both at frame 18. The trailing collision center crosses at frame 21 without a wall. With a wall present, the actor origin crosses at frame 18 but the collision center stays on its starting side and first blocks on frame 20. An independent checker verifies all 84 rows, and the earlier 96-row telemetry matches byte for byte on rerun. These are synthetic engine measurements.
 
+The Windows Unreal movement validation suite now passes three tests. The new diagonal plane test independently verifies 84 telemetry rows in forward, reverse and tangential motion. Actor and box center cross at frames 18 and 21 forward, and 11 and 8 in reverse. Neither crosses during tangential motion. Earlier telemetry matches byte for byte on rerun. A local capture procedure maps the original PS2 frame, pad, sweep, and position checkpoints for a future independent runtime comparison.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
