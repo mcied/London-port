@@ -39,3 +39,19 @@
 !/WORLD_STREAMING_HANDOFF.md
 !/prepare_streaming_inputs.py
 !/streaming_inputs.json
+
+# Standalone movement testbed and reviewed trace tools.
+!/Unreal/MovementValidation/
+/Unreal/MovementValidation/*
+!/Unreal/MovementValidation/MovementValidation.uproject
+!/Unreal/MovementValidation/README.md
+!/Unreal/MovementValidation/Run-Validation.ps1
+!/Unreal/MovementValidation/Source/
+!/Unreal/MovementValidation/tools/
+/Unreal/MovementValidation/tools/*
+!/Unreal/MovementValidation/tools/compare_movement_samples.py
+!/Unreal/MovementValidation/tools/adapt_unreal_directional_plane.py
+!/Unreal/MovementValidation/tools/audit_unreal_directional_plane.py
+!/Unreal/MovementValidation/tools/audit_unreal_movement_validation.py
+!/Unreal/MovementValidation/TRACE_COMPARISON.md
+!/Unreal/MovementValidation/.gitignore

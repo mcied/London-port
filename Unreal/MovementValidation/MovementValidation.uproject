@@ -1,0 +1,12 @@
+{
+  "FileVersion": 3,
+  "EngineAssociation": "5.8",
+  "Description": "Synthetic Unreal movement and collision validation",
+  "Modules": [
+    {
+      "Name": "MovementValidation",
+      "Type": "Runtime",
+      "LoadingPhase": "Default"
+    }
+  ]
+}
