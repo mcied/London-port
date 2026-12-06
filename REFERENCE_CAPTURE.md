@@ -39,3 +39,7 @@ The command exits 0 when all expected observations are present and match, 1 for 
 Once the repeated inputs and positions agree, compare the original query entry and return records. A passing report establishes repeatability of the recorded fields. Comparison with the bounded interpreter or Unreal also requires matched starting state, geometry, movement inputs and sample stages.
 
 For a GitHub handoff, share the capture setup, the observed frame range, the repeatability result and any missing fields in the issue or pull request. Link any locally retained evidence by a description Jason and Josh can use to identify it.
+
+## Keep the two positions separate
+
+Calculate actor and component displacement from their own before and after positions. Record a plane crossing and a cell publication as separate observations. In an archived bounded interpreter control, the moving query matched the component displacement on all four frames. The actor crossed the plane while the component stayed on its side and retained its cell. Each frame also contained a separate stationary query with a smaller candidate list. Use this as a guide for labeling the independent capture. The archived control used an authored starting state.
