@@ -208,10 +208,10 @@ void AMovementSandboxMode::StartControlSmoke()
     Controller->SetControlRotation(FRotator(-12.0, 0.0, 0.0));
     SendKey(*Controller, EKeys::W, IE_Pressed);
     FTimerHandle Timer;
-    GetWorldTimerManager().SetTimer(Timer, this, &AMovementSandboxMode::CheckWallAndReset, 1.6f, false);
+    GetWorldTimerManager().SetTimer(Timer, this, &AMovementSandboxMode::CheckWallAndReverse, 1.6f, false);
 }
 
-void AMovementSandboxMode::CheckWallAndReset()
+void AMovementSandboxMode::CheckWallAndReverse()
 {
     APlayerController* Controller = GetWorld()->GetFirstPlayerController();
     if (!Controller || !Controller->GetPawn())
@@ -227,6 +227,66 @@ void AMovementSandboxMode::CheckWallAndReset()
         return;
     }
     UE_LOG(LogTemp, Display, TEXT("MovementSandbox smoke: wall contact X=%.3f"), Position.X);
+    SendKey(*Controller, EKeys::S, IE_Pressed);
+    FTimerHandle Timer;
+    GetWorldTimerManager().SetTimer(Timer, this, &AMovementSandboxMode::CheckReverseAndRelease, 0.6f, false);
+}
+
+void AMovementSandboxMode::CheckReverseAndRelease()
+{
+    APlayerController* Controller = GetWorld()->GetFirstPlayerController();
+    if (!Controller || !Controller->GetPawn())
+    {
+        UE_LOG(LogTemp, Error, TEXT("MovementSandbox smoke: pawn missing after reverse input"));
+        return;
+    }
+    SendKey(*Controller, EKeys::S, IE_Released);
+    const FVector Position = Controller->GetPawn()->GetActorLocation();
+    if (Position.X > -40.0 || FMath::Abs(Position.Y) > 1.0)
+    {
+        UE_LOG(LogTemp, Error, TEXT("MovementSandbox smoke: failed to back away from wall, got %s"), *Position.ToString());
+        return;
+    }
+    UE_LOG(LogTemp, Display, TEXT("MovementSandbox smoke: reverse X=%.3f"), Position.X);
+    FTimerHandle Timer;
+    GetWorldTimerManager().SetTimer(Timer, this, &AMovementSandboxMode::SampleReleasedPosition, 0.35f, false);
+}
+
+void AMovementSandboxMode::SampleReleasedPosition()
+{
+    APlayerController* Controller = GetWorld()->GetFirstPlayerController();
+    if (!Controller || !Controller->GetPawn())
+    {
+        UE_LOG(LogTemp, Error, TEXT("MovementSandbox smoke: pawn missing after release"));
+        return;
+    }
+    ReleasedX = Controller->GetPawn()->GetActorLocation().X;
+    Controller->InputKey(FInputKeyEventArgs::CreateSimulated(
+        EKeys::MouseX, IE_Axis, 24.0f, 1, FInputDeviceId::CreateFromInternalId(0)));
+    FTimerHandle Timer;
+    GetWorldTimerManager().SetTimer(Timer, this, &AMovementSandboxMode::CheckReleaseAndLook, 0.25f, false);
+}
+
+void AMovementSandboxMode::CheckReleaseAndLook()
+{
+    APlayerController* Controller = GetWorld()->GetFirstPlayerController();
+    if (!Controller || !Controller->GetPawn())
+    {
+        UE_LOG(LogTemp, Error, TEXT("MovementSandbox smoke: pawn missing after look input"));
+        return;
+    }
+    const double X = Controller->GetPawn()->GetActorLocation().X;
+    FVector CameraPosition;
+    FRotator CameraRotation;
+    Controller->GetPlayerViewPoint(CameraPosition, CameraRotation);
+    const double CameraYaw = FRotator::NormalizeAxis(CameraRotation.Yaw);
+    if (!FMath::IsNearlyEqual(X, ReleasedX, 1.0) || CameraYaw <= 0.1)
+    {
+        UE_LOG(LogTemp, Error, TEXT("MovementSandbox smoke: release or camera failed, X=%.3f settled=%.3f yaw=%.3f"),
+               X, ReleasedX, CameraYaw);
+        return;
+    }
+    UE_LOG(LogTemp, Display, TEXT("MovementSandbox smoke: stationary X=%.3f; camera yaw=%.3f"), X, CameraYaw);
     SendKey(*Controller, EKeys::R, IE_Pressed);
     FTimerHandle Timer;
     GetWorldTimerManager().SetTimer(Timer, this, &AMovementSandboxMode::CheckReset, 0.3f, false);
@@ -242,7 +302,8 @@ void AMovementSandboxMode::CheckReset()
     }
     SendKey(*Controller, EKeys::R, IE_Released);
     const FVector Position = Controller->GetPawn()->GetActorLocation();
-    if (!FMath::IsNearlyEqual(Position.X, StartLocation.X, 1.0) || FMath::Abs(Position.Y) > 1.0)
+    if (!FMath::IsNearlyEqual(Position.X, StartLocation.X, 1.0) || FMath::Abs(Position.Y) > 1.0 ||
+        FMath::Abs(FRotator::NormalizeAxis(Controller->GetControlRotation().Yaw)) > 0.1)
     {
         UE_LOG(LogTemp, Error, TEXT("MovementSandbox smoke: reset failed at %s"), *Position.ToString());
         return;

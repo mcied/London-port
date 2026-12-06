@@ -52,6 +52,10 @@ public:
 
 private:
     void StartControlSmoke();
-    void CheckWallAndReset();
+    void CheckWallAndReverse();
+    void CheckReverseAndRelease();
+    void SampleReleasedPosition();
+    void CheckReleaseAndLook();
     void CheckReset();
+    double ReleasedX = 0.0;
 };

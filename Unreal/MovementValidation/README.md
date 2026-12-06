@@ -12,7 +12,7 @@ On Windows, build, cook and verify in a fresh `Saved/SandboxPackage-*` directory
 .\Package-Sandbox-Windows.ps1
 ```
 
-The script prints the packaged executable path after it starts in an isolated directory, presses forward through the native controller input path, stops at the wall and resets. That check uses simulated key events. Run the executable without arguments for the interactive room. Use the regular move and reset controls to check a keyboard or gamepad.
+The script prints the packaged executable path after a native controller smoke test in an isolated directory. Simulated input moves the pawn into the wall, backs it away, checks for drift after release, turns the camera, and resets the pawn and heading. Run the executable without arguments for an interactive keyboard or gamepad check.
 
 ## Run the Windows suite
 

@@ -77,9 +77,23 @@ if (!$process.WaitForExit(90000)) {
 if ($process.ExitCode -ne 0 -or !(Test-Path -LiteralPath $smokeLog -PathType Leaf)) {
     throw "Packaged sandbox did not exit cleanly with a log. See $smokeLog"
 }
-if ((Select-String -LiteralPath $smokeLog -Pattern 'Assertion failed|Fatal error|LogTemp: Error: MovementSandbox' -Quiet) -or
+if ((Select-String -LiteralPath $smokeLog -Pattern 'Ensure condition failed|Assertion failed|Fatal error|LogTemp: Error: MovementSandbox' -Quiet) -or
     !(Select-String -LiteralPath $smokeLog -Pattern 'MovementSandbox smoke: reset X=.*; passed' -Quiet)) {
     throw "Packaged control smoke failed. See $smokeLog"
 }
-Write-Host "Packaged wall and reset smoke passed. Log $smokeLog"
+$checks = @(Select-String -LiteralPath $smokeLog -Pattern 'MovementSandbox smoke: (wall contact|reverse X=|stationary X=|reset X=)')
+if ($checks.Count -ne 4) {
+    throw "Expected exactly four packaged control milestones. See $smokeLog"
+}
+[ordered]@{
+    schema_version = 1
+    executable = 'Package/Windows/MovementValidation.exe'
+    executable_sha256 = (Get-FileHash -LiteralPath $executable).Hash.ToLowerInvariant()
+    log = 'Smoke/Standalone.log'
+    log_sha256 = (Get-FileHash -LiteralPath $smokeLog).Hash.ToLowerInvariant()
+    observations = @($checks | ForEach-Object { $_.Line })
+    simulated_input = $true
+    exit_code = $process.ExitCode
+} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $run 'verification.json') -Encoding UTF8
+Write-Host "Packaged wall, reverse, release, look and reset smoke passed. Log $smokeLog"
 Write-Output $executable
