@@ -165,6 +165,8 @@ With identical neutral pad input, original one-, two-, and three-tick wakes adva
 
 A second held-right sample after the portal crossing accepts phase 2 in frame six. The neutral fork stays in phase 0 and writes different actor coordinates. The relocated replay continues through frame 38 with component and cached cell 360. The original draw trace identifies 41 registry removals on frame four and a separate frame-five resource initialization path. It rebuilds 39 vector W lanes whose values already matched. Deferred-interrupt controls verify that the original timer accumulates pending ticks until the frame wait clears.
 
+The original bounded mode0 replay passes the former allocator limit, verifies through frame 539, and captures both zero operands at the frame-540 collision divide. An EE-aware arithmetic control preserves all 2,388 prior finite collision receipts and resolves 24 separated stationary sweep cases. The 12 remaining overlap cases stay excluded. The independently relocated replay reaches frame 262 with cell 360 retained. An isolated heap startup also verifies the original cold allocation, sentinels, single callback registration, and warm reuse under an authored kernel reply.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
