@@ -175,6 +175,12 @@ The absent-cell and sentinel camera controls now finish original teardown at 0x2
 
 Separate isolated stream controls execute the original packet constructor to the kernel DMA entry. They check the header and the two original transfer records against the command arguments and authored destination word. No DMA or IOP activity is claimed.
 
+Isolated SDK controls verify both modeled DMA return branches. A zero reply releases the request slot and returns -2. A nonzero reply leaves the request active. An independently authored completion command then runs the original EE handler and releases the active request with the original code. No real IOP execution is assumed.
+
+The separate camera-cell 361 break test verifies the exact observed request in blank guest RAM. A cap at the requested end succeeds. A cap one byte below it returns failure, keeps the old break, and sets errno to 12. The original contiguous heap span overlaps authored replay data, so integrated startup is still under investigation.
+
+The mode0 replay preserves all rows through frame 759. In frame 760 the first edge-root pair executes, then a later pair reaches the same divide with a small nonzero numerator and a zero denominator. Isolated original checks confirm the root bounds reject the signed EE maximum for both cases. A longer replay is testing the scoped extension.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
