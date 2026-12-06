@@ -197,6 +197,8 @@ The Windows Unreal movement suite passes four tests. The latest synthetic test r
 
 Windows now runs the four asset-free Unreal movement checks from one PowerShell command. The verified run reproduced all 456 previous telemetry samples byte for byte. A separate trace comparison tool passed a synthetic coordinate conversion control and detected injected timing and position differences. The independent runtime capture and macOS validation remain pending.
 
+The source-only Unreal movement testbed is available in PR 26 at 3799456. The Windows workbench and clean-source worktree builds each pass seven checks and match all 608 telemetry rows. The added wall controls cover releasing after contact, blocking during a longer native tick, and normals on opposite faces of an angled wall. The next original-runtime check needs an independent repeatable on-foot capture before cross-platform parity can be evaluated.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
