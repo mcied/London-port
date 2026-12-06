@@ -13,6 +13,7 @@ SECONDS = {"dt_seconds", "submitted_dt", "tick_dt", "world_time"}
 FRACTIONS = {
     "input_x", "input_y", "hit_time", "movement_dot_mtd", "approach_hit_fraction",
     "remaining_fraction", "slide_applied_fraction", "mtd_x", "mtd_y", "mtd_z",
+    "submitted_axis", "raw_axis", "processed_axis", "consumed_axis",
 }
 FLAGS = {
     "blocking_hit", "gate_overlap", "start_penetrating", "hit_wall", "initial_overlap", "final_overlap",
@@ -25,6 +26,7 @@ POSITION_FIELDS = {
     "plane_x", "tangent_projection_cm", "mtd_depth_cm", "penetration_depth_cm", "final_mtd_depth_cm",
     "wall_face_x", "sphere_radius", "start_x", "start_y", "approach_x", "approach_y",
     "requested_slide_dx", "requested_slide_dy", "final_x", "final_y",
+    "before_x_cm", "after_x_cm",
 }
 
 
