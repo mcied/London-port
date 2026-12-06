@@ -205,6 +205,8 @@ The local capture workbench now has a repeatability check for executable, emulat
 
 The retained Windows street prototype passed two isolated default launches and its existing scripted walk, drive and exit sequence. All 48 package hashes and 64 staged source/config entries match. The new run matches 280 historical movement samples. A hands-on controls check and a fresh package from source remain open for the street alpha.
 
+The visible Windows prototype loads its street, but desktop automation could not focus the window after two attempts. The local controls launcher now records isolated startup and shutdown logs for a hands-on test. The packaging preflight found both stage cook maps unchanged and the UE 5.8.3 build tools present. A fresh package and physical controls remain open.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
