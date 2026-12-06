@@ -1,5 +1,29 @@
 # The Getaway PS2 wall approach
 
+## Debugger rerun
+
+Jason ran four more approaches on the same disc and PCSX2 build. The original slot 1 checkpoint was loaded at startup and reloaded three times. The first captured game frame of each pass was 11007, and the player XYZ at that frame matched across all four passes. The Xbox analog trajectories and the delay before moving differed. The trace uses read-only guest memory and register observations at PCSX2 debugger hooks with cheats and patches still disabled. Debugger overhead can affect host pacing.
+
+The [debugger CSV](jason-wall-approach-debugger-v1.csv) includes 12 consecutive game frames around the first forward-axis sweep correction in each pass. Step zero is the first frame with a corrected Z endpoint, tracker word `+0x50 = 1`, and tracker word `+0x58 = 2` while the sampled left-stick Y is zero (full forward). On the preceding frame in every pass, sweep output Z equaled requested Z and those words were zero. The raw and effective game delta at the loop boundary was about 0.0333333 seconds throughout the listed windows. The actor and component both stayed in cell 5306 in those windows.
+
+| Pass | First full-forward game frame | First sweep correction frame | Requested Z | Sweep output Z | Last full-forward game frame |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 11586 | 11614 | -209883.125 | -209867.78125 | 11656 |
+| 2 | 11027 | 11054 | -209871.703125 | -209865.578125 | 11101 |
+| 3 | 11026 | 11055 | -209864.6875 | -209863.703125 | 11092 |
+| 4 | 11026 | 11053 | -209872.640625 | -209865.1875 | 11094 |
+
+All four show correction while the pad still requests full forward. The return register `v0` was zero at the monitored sweep return in all 48 listed frames, including uncorrected frames. The outer tracker movement return was one throughout the same windows. The corrected endpoint and two output words distinguish those frames in this trace. The exact geometry object, surface normal and lower-level hit return are unavailable.
+
+### Debugger sampling points
+
+- At guest PC `0x29A128`, read the game frame counter at `0x3ADF38`, raw and effective deltas at `0x3741FC` and `0x374200`, and the player pointer from the context at `[0x3AAE48] + 0x10`. Player XYZ comes from actor `+0x330`. Component XYZ and cell come from `+0x10` and `+0x20` of the tracker pointed to by actor `+0x288`. The after columns are samples at the next game-loop boundary.
+- At `0x2A365C`, read the 18-byte game pad packet at `sp + 2` for the active pad object. Left X and Y are byte indices 4 and 5. The CSV lists the guest game frame and the separate emulator VBlank count at the frame boundary.
+- At `0x1C4880`, match the sweep to the player tracker by its output argument (`a3 = tracker + 0x40`). Sample start XYZ from `a0` and requested displacement from `a1`. Requested endpoint equals start plus displacement. At the paired return to `0x1C2750`, read output XYZ from `sp + 0x10`, `v0`, and tracker words `+0x50` and `+0x58`. Read the player tracker movement return at `0x1684D4`. The pass ID distinguishes game frame counters reused after reload.
+- For a fresh rerun, use the checkpoint procedure below, start debugger logging at the idle stance, and hold the physical stick straight forward through contact for about one second. Reload the checkpoint and repeat. Compare the pad packets before treating the positions as frame-for-frame repeatable.
+
+## Original video-only session
+
 Jason recorded three on-foot approaches on December 6, 2026. In each pass, the player closed the gap to the same wall panel, then settled facing it at the base of the wall. The footage shows no visible passage through the wall. An exact contact frame and the collision routine's return are unavailable.
 
 ## Run setup
