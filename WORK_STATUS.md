@@ -171,6 +171,10 @@ The bounded mode0 replay preserves the prior frame-539 results and verifies thro
 
 The relocated collision component stays on its original side of the portal plane through frames 7–10 even as the actor origin changes sides in frame nine. Original sweep candidates include the adjacent cell, with a shape query against its resident header in frame eight. Separate stream controls identify original active-request suppression and verify the arguments before a new asynchronous submission. IOP transport and completion remain unverified. These results use authored inputs and bounded source execution.
 
+The absent-cell and sentinel camera controls now finish original teardown at 0x211920. Each returns 43 keyed tree nodes and 43 empty list owners to their respective pools. Independent checks pair every release with a previously referenced node or an empty list, verify the live counts reach zero, and preserve the resident cell table and protected geometry bank. Authored selector 361 still stops at the lazy heap boundary.
+
+Separate isolated stream controls execute the original packet constructor to the kernel DMA entry. They check the header and the two original transfer records against the command arguments and authored destination word. No DMA or IOP activity is claimed.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
