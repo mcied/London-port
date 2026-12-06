@@ -1,6 +1,6 @@
 # Movement Validation
 
-This standalone Unreal Engine 5.8 C++ project runs seven automation tests with in-memory geometry. It needs no content assets.
+This standalone Unreal Engine 5.8 C++ project runs nine automation tests with in-memory geometry. It needs no content assets.
 
 ## Run the Windows suite
 
@@ -16,11 +16,11 @@ Use `-EnginePath` if Unreal is installed elsewhere. Use `-SkipBuild` to run an a
 .\Run-Validation.ps1 -EnginePath 'D:/Epic Games/UE_5.8' -SkipBuild
 ```
 
-Each run saves its log and CSVs in a new `Saved/ValidationRun-*` directory. The runner prints the path to `verification.json` after checking all seven test results and recording each CSV's row count and SHA-256. A failed build, missing test result, or missing telemetry stops the runner with an error.
+Each run saves its log and CSVs in a new `Saved/ValidationRun-*` directory. The runner prints the path to `verification.json` after checking all nine test results and recording each CSV's row count and SHA-256. A failed build, missing test result, or missing telemetry stops the runner with an error.
 
 ## Run manually on macOS — unverified
 
-These steps have not been tested on macOS. They require a macOS installation of Unreal Engine 5.8.3 and an Xcode toolchain supported by that engine. Build the editor module on the Mac, then run the same seven automation tests. From this project directory in Terminal, set `UE_ROOT` to the engine installation directory that contains `Engine`.
+These steps have not been tested on macOS. They require a macOS installation of Unreal Engine 5.8.3 and an Xcode toolchain supported by that engine. Build the editor module on the Mac, then run the same nine automation tests. From this project directory in Terminal, set `UE_ROOT` to the engine installation directory that contains `Engine`.
 
 ```sh
 set -e
@@ -41,7 +41,7 @@ RUN_ROOT="$(mktemp -d "$PWD/Saved/ValidationRun-Mac-XXXXXX")"
 printf 'Run outputs: %s\n' "$RUN_ROOT"
 ```
 
-Check `UnrealAutomation.log` for exactly one successful completion of each test below. A process exit alone does not establish that all seven tests ran. Telemetry should appear under `$RUN_ROOT/Saved/MovementValidation`.
+Check `UnrealAutomation.log` for exactly one successful completion of each test below. A process exit alone does not establish that all nine tests ran. Telemetry should appear under `$RUN_ROOT/Saved/MovementValidation`.
 
 | Test | CSV | Data rows |
 |------|-----|-----------|
@@ -52,6 +52,8 @@ Check `UnrealAutomation.log` for exactly one successful completion of each test 
 | `MovementValidation.Collision.WallRelease` | `wall_release_telemetry.csv` | 48 |
 | `MovementValidation.Collision.WorldTickHitch` | `world_tick_hitch_telemetry.csv` | 48 |
 | `MovementValidation.Collision.AngledContactNormal` | `angled_contact_normal_telemetry.csv` | 56 |
+| `MovementValidation.Collision.InitialOverlap` | `initial_overlap_telemetry.csv` | 2 |
+| `MovementValidation.Collision.ObliqueSlide` | `oblique_slide_telemetry.csv` | 1 |
 
 The manual commands preserve each run in its own directory. They do not create the Windows runner's `verification.json`. Engine collision tolerances and native build behavior still need validation on macOS.
 
@@ -105,7 +107,7 @@ With Python 3.10 or later, run the following from the testbed directory. Pass th
 
     python tools/verify_validation_run.py Saved/ValidationRun-EXAMPLE
 
-The verifier checks all seven automation results and audits all 608 telemetry rows. It also verifies the hashes in verification.json when present. The manual macOS run can be checked with the same command. The verifier prints JSON on success and exits nonzero on missing or invalid data. It leaves the saved run untouched.
+The verifier checks all nine automation results and audits all 611 current telemetry rows. It also recognizes the earlier four- through seven-test suites. It also verifies the hashes in verification.json when present. The manual macOS run can be checked with the same command. The verifier prints JSON on success and exits nonzero on missing or invalid data. It leaves the saved run untouched.
 
 ## Compare two saved runs
 
@@ -113,4 +115,10 @@ Run from the testbed directory with both completed Unreal suite outputs availabl
 
     python tools/compare_validation_runs.py PATH_TO_BASELINE_RUN PATH_TO_CANDIDATE_RUN
 
-Both runs must first pass the saved-run verifier. The JSON identifies every difference beyond tolerance by test, scenario, frame and CSV column. Comparisons use exact numeric equality by default. Use `--position-tolerance-cm`, `--time-tolerance-s` and `--unitless-tolerance` to set independently justified absolute tolerances for numeric fields. Normal tolerances apply per component. Hit fractions are unitless and event flags must match exactly. The command exits 0 for a match, 1 for differences beyond tolerance and 2 for invalid input. Use this command with two runs of the same Unreal fixtures.
+Both runs must first pass the saved-run verifier and use the same fixtures. The per-fixture audits enforce their own validity ranges before the comparison applies its tolerances. The output includes the engine version and platform when found, log and CSV hashes, and whether a build was skipped when a receipt is present. Record the source commit separately for cross-machine review. The JSON identifies every difference beyond tolerance by test, scenario, frame and CSV column. Comparisons use exact numeric equality by default. Use `--position-tolerance-cm`, `--time-tolerance-s` and `--unitless-tolerance` to set independently justified absolute tolerances for numeric fields. Normal tolerances apply per component. Hit fractions are unitless and event flags must match exactly. The command exits 0 for a match, 1 for differences beyond tolerance and 2 for invalid input. Use this command with two runs of the same Unreal fixtures.
+
+## Initial overlap and oblique slide
+
+`MovementValidation.Collision.InitialOverlap` starts a sphere 2 cm inside a wall. A direct inward sweep blocks at zero hit time. A separate outward sweep accepts all 4 cm and clears the overlap. The two rows include the direction and depth of the minimum translation required to separate the shapes.
+
+`MovementValidation.Collision.ObliqueSlide` sweeps a sphere toward a broad wall with a (120, 40) cm request. The approach blocks. Unreal's slide helper accepts the remaining sideways movement, finishing at Y = 40 cm with no further X displacement or overlap. The single row contains the approach and slide results.

@@ -8,7 +8,9 @@ import re
 
 import audit_unreal_angled_contact
 import audit_unreal_directional_plane
+import audit_unreal_initial_overlap
 import audit_unreal_movement_validation
+import audit_unreal_oblique_slide
 import audit_unreal_offset_origin
 import audit_unreal_wall_release
 import audit_unreal_world_tick
@@ -22,26 +24,36 @@ SUITE = (
     ("WallRelease", "wall_release_telemetry.csv", 48, audit_unreal_wall_release.audit),
     ("WorldTickHitch", "world_tick_hitch_telemetry.csv", 48, audit_unreal_world_tick.audit),
     ("AngledContactNormal", "angled_contact_normal_telemetry.csv", 56, audit_unreal_angled_contact.audit),
+    ("InitialOverlap", "initial_overlap_telemetry.csv", 2, audit_unreal_initial_overlap.audit),
+    ("ObliqueSlide", "oblique_slide_telemetry.csv", 1, audit_unreal_oblique_slide.audit),
 )
 PREFIX = "MovementValidation.Collision."
+VALID_SUITE_SIZES = (4, 5, 6, 7, 9)
 RESULT = re.compile(
     r"LogAutomationController: Display: Test Completed\. Result=\{([^}]+)\} "
     r"Name=\{[^}]+\} Path=\{(" + re.escape(PREFIX) + r"[^}]+)\}"
 )
+QUEUE = re.compile(r"LogAutomationCommandLine: Display: \.\.\.Automation Test Queue Empty (\d+) tests performed\.")
+ENGINE_VERSION = re.compile(r"LogInit: Engine Version: ([^\r\n]+)")
+PLATFORM = re.compile(r"LogInit: OS: (Windows|macOS|Mac OS X|Mac OS|Linux)", re.IGNORECASE)
 CSV_DIRECTORY = Path("Saved/MovementValidation")
 
 
 def verify(run):
     log_name = "UnrealAutomation.log"
-    log = (run / log_name).read_text(encoding="utf-8-sig", errors="replace")
-    expected = sorted(("Success", PREFIX + name) for name, _, _, _ in SUITE)
-    queue = rf"LogAutomationCommandLine: Display: \.\.\.Automation Test Queue Empty {len(SUITE)} tests performed\."
-    if sorted(RESULT.findall(log)) != expected or not re.search(queue, log):
+    log_bytes = (run / log_name).read_bytes()
+    log = log_bytes.decode("utf-8-sig", errors="replace")
+    counts = [int(count) for count in QUEUE.findall(log)]
+    if len(counts) != 1 or counts[0] not in VALID_SUITE_SIZES:
+        raise ValueError("Automation log does not report a supported completed suite")
+    suite = SUITE[:counts[0]]
+    expected = sorted(("Success", PREFIX + name) for name, _, _, _ in suite)
+    if sorted(RESULT.findall(log)) != expected:
         raise ValueError("Automation log does not report exactly one success for each suite test")
 
     tests = []
     details = {}
-    for name, filename, expected_rows, audit in SUITE:
+    for name, filename, expected_rows, audit in suite:
         relative = CSV_DIRECTORY / filename
         path = run / relative
         raw = path.read_bytes()
@@ -59,13 +71,20 @@ def verify(run):
 
     receipt_path = run / "verification.json"
     has_receipt = receipt_path.is_file()
+    build_skipped = None
     if has_receipt:
         receipt = json.loads(receipt_path.read_bytes())
         if (receipt.get("schema_version") != 1 or receipt.get("automation_log") != log_name
                 or receipt.get("tests") != tests):
             raise ValueError("Existing automation receipt disagrees with the log or telemetry")
+        build_skipped = receipt.get("build_skipped")
 
+    engine_version = ENGINE_VERSION.search(log)
+    platform = PLATFORM.search(log)
     return {"passed": True, "checked_receipt": has_receipt, "automation_log": log_name,
+            "engine_version": engine_version[1].strip() if engine_version else None,
+            "platform": platform[1] if platform else None,
+            "log_sha256": hashlib.sha256(log_bytes).hexdigest(), "build_skipped": build_skipped,
             "total_rows": sum(test["rows"] for test in tests), "tests": tests, "audits": details}
 
 

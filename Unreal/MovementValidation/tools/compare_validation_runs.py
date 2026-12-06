@@ -6,16 +6,26 @@ import json
 import math
 from pathlib import Path
 
-from verify_validation_run import CSV_DIRECTORY, SUITE, verify
+from verify_validation_run import PREFIX, verify
 
 
 SECONDS = {"dt_seconds", "submitted_dt", "tick_dt", "world_time"}
-FRACTIONS = {"input_x", "input_y", "hit_time"}
-FLAGS = {"blocking_hit", "gate_overlap", "start_penetrating", "hit_wall"}
+FRACTIONS = {
+    "input_x", "input_y", "hit_time", "movement_dot_mtd", "approach_hit_fraction",
+    "remaining_fraction", "slide_applied_fraction", "mtd_x", "mtd_y", "mtd_z",
+}
+FLAGS = {
+    "blocking_hit", "gate_overlap", "start_penetrating", "hit_wall", "initial_overlap", "final_overlap",
+    "approach_blocking_hit", "approach_start_penetrating", "slide_blocking_hit", "slide_start_penetrating",
+}
 POSITION_PREFIXES = (
     "actor_", "component_", "collision_", "requested_d", "accepted_d", "projection_",
 )
-POSITION_FIELDS = {"plane_x", "tangent_projection_cm"}
+POSITION_FIELDS = {
+    "plane_x", "tangent_projection_cm", "mtd_depth_cm", "penetration_depth_cm", "final_mtd_depth_cm",
+    "wall_face_x", "sphere_radius", "start_x", "start_y", "approach_x", "approach_y",
+    "requested_slide_dx", "requested_slide_dy", "final_x", "final_y",
+}
 
 
 def field_unit(name):
@@ -23,7 +33,7 @@ def field_unit(name):
         return "exact"
     if name in SECONDS:
         return "seconds"
-    if name in FRACTIONS or name.startswith(("normal_", "impact_normal_")):
+    if name in FRACTIONS or name.startswith(("normal_", "impact_normal_", "approach_normal_")):
         return "unitless"
     if name in POSITION_FIELDS or name.startswith(POSITION_PREFIXES):
         return "cm"
@@ -35,11 +45,12 @@ def read_rows(path):
     with path.open(newline="", encoding="utf-8-sig") as stream:
         reader = csv.DictReader(stream)
         header = reader.fieldnames or []
-        if len(set(header)) != len(header) or "frame" not in header:
+        if not header or len(set(header)) != len(header):
             raise ValueError(f"{path.name} has an invalid header")
         columns = {name: field_unit(name) for name in header if name not in ("scenario", "frame")}
         for row in reader:
-            key = row.get("scenario", ""), int(float(row["frame"]))
+            frame = int(float(row["frame"])) if "frame" in row else None
+            key = row.get("scenario", ""), frame
             if key in rows:
                 raise ValueError(f"{path.name} repeats scenario and frame {key}")
             values = {name: float(row[name]) for name in columns}
@@ -50,17 +61,22 @@ def read_rows(path):
 
 
 def compare(reference, candidate, tolerances):
+    reports = []
     for label, run in (("Reference", reference), ("Candidate", candidate)):
         try:
-            verify(run)
+            reports.append(verify(run))
         except (AttributeError, KeyError, OSError, ValueError) as error:
             raise ValueError(f"{label} run failed verification: {error}") from error
+    reference_suite, candidate_suite = (report["tests"] for report in reports)
+    if [test["test"] for test in reference_suite] != [test["test"] for test in candidate_suite]:
+        raise ValueError("Reference and candidate used different test suites")
 
     tests = {}
     differences = []
-    for test, filename, _, _ in SUITE:
-        columns, ref = read_rows(reference / CSV_DIRECTORY / filename)
-        candidate_columns, cand = read_rows(candidate / CSV_DIRECTORY / filename)
+    for entry in reference_suite:
+        test = entry["test"].removeprefix(PREFIX)
+        columns, ref = read_rows(reference / entry["csv"])
+        candidate_columns, cand = read_rows(candidate / entry["csv"])
         if columns != candidate_columns or ref.keys() != cand.keys():
             raise ValueError(f"{test} has different fields or scenario/frame keys")
         maxima = {unit: 0.0 for unit in tolerances}
@@ -80,7 +96,11 @@ def compare(reference, candidate, tolerances):
                     })
         tests[test] = {"rows": len(ref), "max_absolute_difference": maxima,
                        "exceedances": len(differences) - count_before}
-    return {"passed": not differences, "tests": tests, "tolerances": tolerances, "differences": differences}
+    provenance_fields = ("platform", "engine_version", "log_sha256", "checked_receipt", "build_skipped", "tests")
+    inputs = {label: {field: report[field] for field in provenance_fields}
+              for label, report in zip(("reference", "candidate"), reports)}
+    return {"passed": not differences, "tests": tests, "tolerances": tolerances, "differences": differences,
+            "inputs": inputs}
 
 
 def nonnegative(value):
