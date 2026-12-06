@@ -159,6 +159,8 @@ The bounded mode0 replay reaches frame 262 with original worker and timer paths 
 
 The authored portal movement now continues through original fourth-frame presentation and the timer into frame five. The relocated camera path performs 41 virtual removals, models seven scratchpad DMA completions, and publishes 47 jobs. The original worker drains the queue to 57/57 with collision component cell 360 and entity cache 361. Separate timing checks verify modulo-32-bit clock rollover and a 0.2-second upper clamp. Authored periodic-list controls also distinguish empty, inactive, failed lookup, scheduler match, and the removal call boundary.
 
+The relocated fifth frame restores the entity cache from 361 to 360 at original 0x1684A8, before movement. All three pad controls resolve resident cell 360 through the original lookup and commit the same first-step actor coordinates. Separate original interrupt tests distinguish one-, two-, and three-tick wakes and catch-up. With corrected pool setup, the longer mode0 replay validates through frame 480 and observes a second periodic cleanup at frame 478. Frame 481 stops on a research-harness assertion under investigation.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
