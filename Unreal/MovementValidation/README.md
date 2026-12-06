@@ -1,6 +1,6 @@
 # Movement Validation
 
-This standalone Unreal Engine 5.8 C++ project runs six automation tests with in-memory geometry. It needs no content assets.
+This standalone Unreal Engine 5.8 C++ project runs seven automation tests with in-memory geometry. It needs no content assets.
 
 ## Run the Windows suite
 
@@ -16,11 +16,11 @@ Use `-EnginePath` if Unreal is installed elsewhere. Use `-SkipBuild` to run an a
 .\Run-Validation.ps1 -EnginePath 'D:/Epic Games/UE_5.8' -SkipBuild
 ```
 
-Each run saves its log and CSVs in a new `Saved/ValidationRun-*` directory. The runner prints the path to `verification.json` after checking all six test results and recording each CSV's row count and SHA-256. A failed build, missing test result, or missing telemetry stops the runner with an error.
+Each run saves its log and CSVs in a new `Saved/ValidationRun-*` directory. The runner prints the path to `verification.json` after checking all seven test results and recording each CSV's row count and SHA-256. A failed build, missing test result, or missing telemetry stops the runner with an error.
 
 ## Run manually on macOS — unverified
 
-These steps have not been tested on macOS. They require a macOS installation of Unreal Engine 5.8.3 and an Xcode toolchain supported by that engine. Build the editor module on the Mac, then run the same six automation tests. From this project directory in Terminal, set `UE_ROOT` to the engine installation directory that contains `Engine`.
+These steps have not been tested on macOS. They require a macOS installation of Unreal Engine 5.8.3 and an Xcode toolchain supported by that engine. Build the editor module on the Mac, then run the same seven automation tests. From this project directory in Terminal, set `UE_ROOT` to the engine installation directory that contains `Engine`.
 
 ```sh
 set -e
@@ -41,7 +41,7 @@ RUN_ROOT="$(mktemp -d "$PWD/Saved/ValidationRun-Mac-XXXXXX")"
 printf 'Run outputs: %s\n' "$RUN_ROOT"
 ```
 
-Check `UnrealAutomation.log` for exactly one successful completion of each test below. A process exit alone does not establish that all six tests ran. Telemetry should appear under `$RUN_ROOT/Saved/MovementValidation`.
+Check `UnrealAutomation.log` for exactly one successful completion of each test below. A process exit alone does not establish that all seven tests ran. Telemetry should appear under `$RUN_ROOT/Saved/MovementValidation`.
 
 | Test | CSV | Data rows |
 |------|-----|-----------|
@@ -51,6 +51,7 @@ Check `UnrealAutomation.log` for exactly one successful completion of each test 
 | `MovementValidation.Collision.WorldTick` | `world_tick_telemetry.csv` | 192 |
 | `MovementValidation.Collision.WallRelease` | `wall_release_telemetry.csv` | 48 |
 | `MovementValidation.Collision.WorldTickHitch` | `world_tick_hitch_telemetry.csv` | 48 |
+| `MovementValidation.Collision.AngledContactNormal` | `angled_contact_normal_telemetry.csv` | 56 |
 
 The manual commands preserve each run in its own directory. They do not create the Windows runner's `verification.json`. Engine collision tolerances and native build behavior still need validation on macOS.
 
@@ -90,6 +91,10 @@ Four cases combine open space or a wall with a fixed or mixed schedule. Each has
 
 `MovementValidation.Collision.WorldTickHitch` uses the same native tick probe with a separate wall schedule. The pawn reaches 72 cm after 18 steps. Step 19 receives 1/30 second and requests 8 cm, so it reaches the wall one step earlier than the fixed schedule. Steps 20 and 21 each receive 1/120 second to keep the run at 0.8 seconds. The test writes a separate 48-row `world_tick_hitch_telemetry.csv`.
 
+## Contact normal on an angled wall
+
+`MovementValidation.Collision.AngledContactNormal` sweeps a sphere toward both faces of a wall whose horizontal normal is (0.6, 0.8). Each run first blocks on frame 20. Both reported normals point outward from the face and oppose the requested motion. The 56 rows in `angled_contact_normal_telemetry.csv` include requested and accepted displacement, hit fraction, penetration flag, sweep normal and impact normal.
+
 ## Compare telemetry
 
-Use the included Python tools to check the authored trajectories or compare aligned samples from two runs. Use `tools/audit_unreal_wall_release.py` with the wall release CSV and `tools/audit_unreal_world_tick.py --hitch` with the hitch CSV. [Trace comparison](TRACE_COMPARISON.md)
+Use the included Python tools to check the authored trajectories or compare aligned samples from two runs. The `tools/audit_unreal_wall_release.py`, `tools/audit_unreal_world_tick.py --hitch` and `tools/audit_unreal_angled_contact.py` audits check the corresponding CSVs. [Trace comparison](TRACE_COMPARISON.md)
