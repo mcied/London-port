@@ -70,5 +70,4 @@
 /Unreal/MovementValidation/Config/*
 !/Unreal/MovementValidation/Config/DefaultEngine.ini
 !/Unreal/MovementValidation/Config/DefaultGame.ini
-!/Unreal/MovementValidation/Config/DefaultInput.ini
 !/Unreal/MovementValidation/Package-Sandbox-Windows.ps1

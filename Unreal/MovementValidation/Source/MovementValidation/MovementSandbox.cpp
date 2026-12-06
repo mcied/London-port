@@ -15,6 +15,7 @@
 #include "GameFramework/Controller.h"
 #include "GameFramework/PlayerStart.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerInput.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "InputCoreTypes.h"
 #include "InputKeyEventArgs.h"
@@ -26,6 +27,24 @@
 namespace
 {
 const FVector StartLocation(-240.0, 0.0, 100.0);
+const FName ForwardAxis(TEXT("MovementSandboxForward"));
+const FName RightAxis(TEXT("MovementSandboxRight"));
+
+void RegisterSandboxAxes()
+{
+    static bool bRegistered = false;
+    if (bRegistered)
+    {
+        return;
+    }
+    bRegistered = true;
+    UPlayerInput::AddEngineDefinedAxisMapping({ForwardAxis, EKeys::W, 1.0f});
+    UPlayerInput::AddEngineDefinedAxisMapping({ForwardAxis, EKeys::S, -1.0f});
+    UPlayerInput::AddEngineDefinedAxisMapping({ForwardAxis, EKeys::Gamepad_LeftY, 1.0f});
+    UPlayerInput::AddEngineDefinedAxisMapping({RightAxis, EKeys::D, 1.0f});
+    UPlayerInput::AddEngineDefinedAxisMapping({RightAxis, EKeys::A, -1.0f});
+    UPlayerInput::AddEngineDefinedAxisMapping({RightAxis, EKeys::Gamepad_LeftX, 1.0f});
+}
 
 void SendKey(APlayerController& Controller, const FKey& Key, EInputEvent Type)
 {
@@ -100,8 +119,9 @@ AMovementSandboxPawn::AMovementSandboxPawn()
 void AMovementSandboxPawn::SetupPlayerInputComponent(UInputComponent* PlayerBindings)
 {
     Super::SetupPlayerInputComponent(PlayerBindings);
-    PlayerBindings->BindAxis(TEXT("MovementSandboxForward"), this, &AMovementSandboxPawn::MoveForward);
-    PlayerBindings->BindAxis(TEXT("MovementSandboxRight"), this, &AMovementSandboxPawn::MoveRight);
+    RegisterSandboxAxes();
+    PlayerBindings->BindAxis(ForwardAxis, this, &AMovementSandboxPawn::MoveForward);
+    PlayerBindings->BindAxis(RightAxis, this, &AMovementSandboxPawn::MoveRight);
     PlayerBindings->BindAxisKey(EKeys::MouseX, static_cast<APawn*>(this), &APawn::AddControllerYawInput);
     PlayerBindings->BindAxisKey(EKeys::MouseY, static_cast<APawn*>(this), &APawn::AddControllerPitchInput);
     PlayerBindings->BindKey(EKeys::R, IE_Pressed, this, &AMovementSandboxPawn::ResetToStart);
