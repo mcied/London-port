@@ -203,6 +203,8 @@ PR 26 at 01a5bb2 supplies a one-command Mac runner, with controlled Windows veri
 
 The local capture workbench now has a repeatability check for executable, emulator settings, starting state, pad bytes, tick time and independent component and actor position records. Synthetic controls verified difference and missing-field reporting. The reviewer can normalize Jason's preferred capture format after submission. Native Mac validation and the independent capture are still pending.
 
+The retained Windows street prototype passed two isolated default launches and its existing scripted walk, drive and exit sequence. All 48 package hashes and 64 staged source/config entries match. The new run matches 280 historical movement samples. A hands-on controls check and a fresh package from source remain open for the street alpha.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
