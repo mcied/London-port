@@ -155,6 +155,8 @@ The bounded replay now carries alternating pad input through frame 10. Separatel
 
 v139–v144 verify the retained mode0 replay through frame 64, including a held-right/release/held-left/release sequence. A separate authored neutral-input portal control commits the original actor XYZ with collision component cell 360 while the entity cache remains 361. The route bypasses the alternate cache-store instruction. The relocation reaches original routine entry 0x2022E8 before queue publication. At the sampled starts, migration occurred through 0.85 source units and stayed in 361 from 0.86 onward. These are bounded interpreter fixtures with modeled pad and hardware replies.
 
+The bounded mode0 replay reaches frame 262 with original worker and timer paths under modeled pad and hardware replies. An independent receipt audit verifies 256 consecutive rows, all 128 queue slots, and matching slot/display pairs at a 128-frame interval. At frame 237 the original periodic routine tests elapsed time against 4.0 and resets its accumulator. Separately, moving the fixture command-pool startup before classification preserves both slabs and removes the owned node with a 236-to-235 live-count transition. The neutral-input portal still migrates component cell 361 to 360 while the entity cache remains 361.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
