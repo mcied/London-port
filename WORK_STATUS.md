@@ -195,6 +195,8 @@ The Windows Unreal movement validation suite now passes three tests. The new dia
 
 The Windows Unreal movement suite passes four tests. The latest synthetic test records 192 samples from native pawn ticks driven by Unreal world ticks at authored fixed and mixed intervals. Both free paths move 192 cm in 0.8 seconds. Both wall paths first block on step 20, with resting positions of 76.596 cm and 76.798 cm. All 58 blocking-step fractions match the installed Unreal sweep pullback calculation within 0.000002. The three earlier telemetry files reproduced byte for byte.
 
+Windows now runs the four asset-free Unreal movement checks from one PowerShell command. The verified run reproduced all 456 previous telemetry samples byte for byte. A separate trace comparison tool passed a synthetic coordinate conversion control and detected injected timing and position differences. The independent runtime capture and macOS validation remain pending.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
