@@ -153,6 +153,8 @@ The bounded replay carries original pending phase state across frames five and s
 
 The bounded replay now carries alternating pad input through frame 10. Separately, an authored fourth-frame placement drives the original portal movement from collision cell 361 into 360, with the farther control remaining in 361. The crossing is inside the original portal quad and the component store is verified. The entity cache retains cell 361 at camera entry.
 
+v139–v144 verify the retained mode0 replay through frame 64, including a held-right/release/held-left/release sequence. A separate authored neutral-input portal control commits the original actor XYZ with collision component cell 360 while the entity cache remains 361. The route bypasses the alternate cache-store instruction. The relocation reaches original routine entry 0x2022E8 before queue publication. At the sampled starts, migration occurred through 0.85 source units and stayed in 361 from 0.86 onward. These are bounded interpreter fixtures with modeled pad and hardware replies.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
