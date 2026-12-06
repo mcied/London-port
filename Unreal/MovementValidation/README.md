@@ -18,30 +18,17 @@ Use `-EnginePath` if Unreal is installed elsewhere. Use `-SkipBuild` to run an a
 
 Each run saves its log and CSVs in a new `Saved/ValidationRun-*` directory. The runner prints the path to `verification.json` after checking all nine test results and recording each CSV's row count and SHA-256. A failed build, missing test result, or missing telemetry stops the runner with an error.
 
-## Run manually on macOS — unverified
+## Run on macOS
 
-These steps have not been tested on macOS. They require a macOS installation of Unreal Engine 5.8.3 and an Xcode toolchain supported by that engine. Build the editor module on the Mac, then run the same nine automation tests. From this project directory in Terminal, set `UE_ROOT` to the engine installation directory that contains `Engine`.
+This requires Unreal Engine 5.8.3, Apple's C++ toolchain supported by Unreal, and Python 3.10 or later. From this project directory, pass the Unreal install directory that contains `Engine`.
 
 ```sh
-set -e
-UE_ROOT='/path/to/UE_5.8'
-PROJECT="$PWD/MovementValidation.uproject"
-
-bash "$UE_ROOT/Engine/Build/BatchFiles/Mac/Build.sh" \
-  MovementValidationEditor Mac Development "-Project=$PROJECT" -WaitMutex
-
-mkdir -p "$PWD/Saved"
-RUN_ROOT="$(mktemp -d "$PWD/Saved/ValidationRun-Mac-XXXXXX")"
-"$UE_ROOT/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor" \
-  "$PROJECT" -unattended -NullRHI -nosplash -NoSound -nop4 -stdout \
-  "-UserDir=$RUN_ROOT" "-abslog=$RUN_ROOT/UnrealAutomation.log" \
-  '-ExecCmds=Automation RunTests MovementValidation.Collision' \
-  '-TestExit=Automation Test Queue Empty'
-
-printf 'Run outputs: %s\n' "$RUN_ROOT"
+python3 tools/run_validation_mac.py "/Users/Shared/Epic Games/UE_5.8"
 ```
 
-Check `UnrealAutomation.log` for exactly one successful completion of each test below. A process exit alone does not establish that all nine tests ran. Telemetry should appear under `$RUN_ROOT/Saved/MovementValidation`.
+Use the path to your installed engine. The command builds the editor target with Epic's `RunUBT.sh`, starts the Mac editor headlessly, and verifies the current suite in a fresh `Saved/ValidationRun-Mac-*` directory. It preserves build and editor logs and prints the path to `verification.json` after all tests and telemetry pass.
+
+The runner's orchestration was tested on Windows with controlled build and editor responses based on saved telemetry. Native Mac build and runtime verification are pending.
 
 | Test | CSV | Data rows |
 |------|-----|-----------|
@@ -55,7 +42,7 @@ Check `UnrealAutomation.log` for exactly one successful completion of each test 
 | `MovementValidation.Collision.InitialOverlap` | `initial_overlap_telemetry.csv` | 2 |
 | `MovementValidation.Collision.ObliqueSlide` | `oblique_slide_telemetry.csv` | 1 |
 
-The manual commands preserve each run in its own directory. They do not create the Windows runner's `verification.json`. Engine collision tolerances and native build behavior still need validation on macOS.
+Each run preserves its own output and uses the same receipt format as the Windows runner.
 
 ## Wall and trigger sequence
 

@@ -63,3 +63,4 @@
 !/Unreal/MovementValidation/tools/compare_validation_runs.py
 !/Unreal/MovementValidation/tools/audit_unreal_initial_overlap.py
 !/Unreal/MovementValidation/tools/audit_unreal_oblique_slide.py
+!/Unreal/MovementValidation/tools/run_validation_mac.py
