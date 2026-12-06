@@ -134,6 +134,11 @@ The third-frame replay now traces the scratchpad pose copy into the actor, both 
 
 The third frame now verifies that the original world-link caller puts the pose-derived desired XYZ in the temporary cell-360 link, invokes the virtual sweep method from its original class table, and passes the exact independently checked sweep delta. All four contact/control receipts and actor position writes still match.
 
+### v118–v119 third-frame movement and presentation
+
+The bounded cell-360 replay verifies that the movement caller passes the component's desired-position field through the original call delay slot. All four earlier collision and live actor XYZ results reproduce. The third-frame presentation prefix then reaches 0x00214044 in 40 instructions. Selector 1 chooses framebuffer 0x00935000 and the queue stays at 91/91. The protected geometry bank is unchanged.
+
+Continue from this boundary into third-frame geometry using the retained pools. Cell 361 has an independently verified wall fixture for a separate collision control. Qwen can retrieve short read-only instruction ranges locally. Its latest answer correctly identified the delay-slot instruction and reversed the branch condition, which the replay resolved.
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
