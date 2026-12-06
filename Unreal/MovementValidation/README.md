@@ -98,3 +98,11 @@ Four cases combine open space or a wall with a fixed or mixed schedule. Each has
 ## Compare telemetry
 
 Use the included Python tools to check the authored trajectories or compare aligned samples from two runs. The `tools/audit_unreal_wall_release.py`, `tools/audit_unreal_world_tick.py --hitch` and `tools/audit_unreal_angled_contact.py` audits check the corresponding CSVs. [Trace comparison](TRACE_COMPARISON.md)
+
+## Verify a saved run
+
+With Python 3.10 or later, run the following from the testbed directory. Pass the output directory that contains UnrealAutomation.log and Saved/MovementValidation.
+
+    python tools/verify_validation_run.py Saved/ValidationRun-EXAMPLE
+
+The verifier checks all seven automation results and audits all 608 telemetry rows. It also verifies the hashes in verification.json when present. The manual macOS run can be checked with the same command. The verifier prints JSON on success and exits nonzero on missing or invalid data. It leaves the saved run untouched.

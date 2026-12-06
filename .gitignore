@@ -58,3 +58,5 @@
 !/Unreal/MovementValidation/tools/audit_unreal_wall_release.py
 !/Unreal/MovementValidation/tools/audit_unreal_world_tick.py
 !/Unreal/MovementValidation/tools/audit_unreal_angled_contact.py
+!/Unreal/MovementValidation/tools/audit_unreal_offset_origin.py
+!/Unreal/MovementValidation/tools/verify_validation_run.py
