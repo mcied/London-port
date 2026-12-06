@@ -1,6 +1,6 @@
 # Movement Validation
 
-This standalone Unreal Engine 5.8 C++ project runs four automation tests with in-memory geometry. It needs no content assets.
+This standalone Unreal Engine 5.8 C++ project runs five automation tests with in-memory geometry. It needs no content assets.
 
 ## Run the Windows suite
 
@@ -16,11 +16,11 @@ Use `-EnginePath` if Unreal is installed elsewhere. Use `-SkipBuild` to run an a
 .\Run-Validation.ps1 -EnginePath 'D:/Epic Games/UE_5.8' -SkipBuild
 ```
 
-Each run saves its log and CSVs in a new `Saved/ValidationRun-*` directory. The runner prints the path to `verification.json` after checking all four test results and recording each CSV's row count and SHA-256. A failed build, missing test result, or missing telemetry stops the runner with an error.
+Each run saves its log and CSVs in a new `Saved/ValidationRun-*` directory. The runner prints the path to `verification.json` after checking all five test results and recording each CSV's row count and SHA-256. A failed build, missing test result, or missing telemetry stops the runner with an error.
 
 ## Run manually on macOS — unverified
 
-These steps have not been tested on macOS. They require a macOS installation of Unreal Engine 5.8.3 and an Xcode toolchain supported by that engine. Build the editor module on the Mac, then run the same four automation tests. From this project directory in Terminal, set `UE_ROOT` to the engine installation directory that contains `Engine`.
+These steps have not been tested on macOS. They require a macOS installation of Unreal Engine 5.8.3 and an Xcode toolchain supported by that engine. Build the editor module on the Mac, then run the same five automation tests. From this project directory in Terminal, set `UE_ROOT` to the engine installation directory that contains `Engine`.
 
 ```sh
 set -e
@@ -41,7 +41,7 @@ RUN_ROOT="$(mktemp -d "$PWD/Saved/ValidationRun-Mac-XXXXXX")"
 printf 'Run outputs: %s\n' "$RUN_ROOT"
 ```
 
-Check `UnrealAutomation.log` for exactly one successful completion of each test below. A process exit alone does not establish that all four tests ran. Telemetry should appear under `$RUN_ROOT/Saved/MovementValidation`.
+Check `UnrealAutomation.log` for exactly one successful completion of each test below. A process exit alone does not establish that all five tests ran. Telemetry should appear under `$RUN_ROOT/Saved/MovementValidation`.
 
 | Test | CSV | Data rows |
 |------|-----|-----------|
@@ -49,6 +49,7 @@ Check `UnrealAutomation.log` for exactly one successful completion of each test 
 | `MovementValidation.Collision.OffsetOrigin` | `offset_origin_telemetry.csv` | 84 |
 | `MovementValidation.Collision.DirectionalPlane` | `directional_plane_telemetry.csv` | 84 |
 | `MovementValidation.Collision.WorldTick` | `world_tick_telemetry.csv` | 192 |
+| `MovementValidation.Collision.WallRelease` | `wall_release_telemetry.csv` | 48 |
 
 The manual commands preserve each run in its own directory. They do not create the Windows runner's `verification.json`. Engine collision tolerances and native build behavior still need validation on macOS.
 
@@ -80,6 +81,10 @@ The plane measures crossings and has no physical collision. The test verifies th
 
 Four cases combine open space or a wall with a fixed or mixed schedule. Each has 48 steps totaling 0.8 seconds. The fixed schedule uses 1/60-second steps. The mixed schedule repeats 1/120, 1/60, and 1/40 seconds. Open-space cases travel 192 cm. Wall cases reach the same face with different pre-contact positions and cumulative times, and may settle at slightly different positions due to the sweep pullback. The test writes 192 samples to `world_tick_telemetry.csv`.
 
+## Wall release and recontact
+
+`MovementValidation.Collision.WallRelease` reuses the same hit result through the complete sequence. Forward motion first blocks on frame 20. The box retreats across four steps, then approaches the wall again. Clear steps 25 through 31 report the full signed movement and hit time 1. Frame 32 blocks again against the same wall. The test records 48 samples in `wall_release_telemetry.csv`.
+
 ## Compare telemetry
 
-Use the included Python tools to check the authored trajectories or compare aligned samples from two runs. [Trace comparison](TRACE_COMPARISON.md)
+Use the included Python tools to check the authored trajectories or compare aligned samples from two runs. Use `tools/audit_unreal_wall_release.py` with the wall release CSV to check the signed movement, clear hit times and contact frames. [Trace comparison](TRACE_COMPARISON.md)

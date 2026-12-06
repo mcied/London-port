@@ -55,3 +55,4 @@
 !/Unreal/MovementValidation/tools/audit_unreal_movement_validation.py
 !/Unreal/MovementValidation/TRACE_COMPARISON.md
 !/Unreal/MovementValidation/.gitignore
+!/Unreal/MovementValidation/tools/audit_unreal_wall_release.py
