@@ -149,6 +149,8 @@ The fourth-frame trace confirms original candidate phase stores and the distinct
 
 The original adjacent-cell wall slide agrees with the independent response within 0.000353 source units. A separate neutral fourth-frame presentation reaches the outer wait with the geometry bank unchanged. The original worker drains slots 10 through 56, and the next modeled timer tick reuses the first display descriptor and reaches fifth-frame entry at clock 105.
 
+The bounded replay carries original pending phase state across frames five and six. The first held-right input proposes phase 2 and restores phase 0 while recording one pending sample. After presentation, queue drain and the next modeled timer, a second held-right sample accepts phase 2 and produces different live XYZ from the neutral control. Both animation samples reach 5.0.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
