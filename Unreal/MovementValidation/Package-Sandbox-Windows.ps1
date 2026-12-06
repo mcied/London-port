@@ -54,7 +54,6 @@ if ($ExistingPackageRun) {
         '-archive'
         "-stagingdirectory=$stage"
         "-archivedirectory=$archive"
-        '-nocompileeditor'
         '-nocompileuat'
         '-ubtargs=-NoUBA'
         '-nop4'
@@ -66,16 +65,24 @@ if ($ExistingPackageRun) {
         throw "Unreal packaging failed with exit code $LASTEXITCODE. See $log"
     }
 }
-$executable = Join-Path $packageRun 'Package/Windows/MovementValidation.exe'
+$packageRoots = @('Package', 'Package/Windows' | Where-Object {
+    Test-Path -LiteralPath (Join-Path $packageRun "$_/MovementValidation.exe") -PathType Leaf
+})
+if ($packageRoots.Count -ne 1) {
+    throw "Expected exactly one packaged launcher under Package or Package/Windows in $packageRun"
+}
+$packageRoot = $packageRoots[0]
+$launcherPath = "$packageRoot/MovementValidation.exe"
+$executable = Join-Path $packageRun $launcherPath
 $artifactPaths = @(
-    'Package/Windows/MovementValidation.exe'
-    'Package/Windows/MovementValidation/Binaries/Win64/MovementValidation.exe'
-    'Package/Windows/MovementValidation/Binaries/Win64/MovementValidation.pdb'
-    'Package/Windows/MovementValidation/Content/Paks/MovementValidation-Windows.pak'
-    'Package/Windows/MovementValidation/Content/Paks/MovementValidation-Windows.ucas'
-    'Package/Windows/MovementValidation/Content/Paks/MovementValidation-Windows.utoc'
-    'Package/Windows/MovementValidation/Content/Paks/global.ucas'
-    'Package/Windows/MovementValidation/Content/Paks/global.utoc'
+    "$packageRoot/MovementValidation.exe"
+    "$packageRoot/MovementValidation/Binaries/Win64/MovementValidation.exe"
+    "$packageRoot/MovementValidation/Binaries/Win64/MovementValidation.pdb"
+    "$packageRoot/MovementValidation/Content/Paks/MovementValidation-Windows.pak"
+    "$packageRoot/MovementValidation/Content/Paks/MovementValidation-Windows.ucas"
+    "$packageRoot/MovementValidation/Content/Paks/MovementValidation-Windows.utoc"
+    "$packageRoot/MovementValidation/Content/Paks/global.ucas"
+    "$packageRoot/MovementValidation/Content/Paks/global.utoc"
 )
 $artifacts = @(foreach ($relativePath in $artifactPaths) {
     $item = Get-Item -LiteralPath (Join-Path $packageRun $relativePath)
@@ -90,6 +97,9 @@ $artifacts = @(foreach ($relativePath in $artifactPaths) {
 })
 
 if ($ExistingPackageRun) {
+    if ($original.executable -cne $launcherPath) {
+        throw 'The packaged launcher path does not match the original receipt.'
+    }
     if (@($original.artifacts).Count -ne $artifactPaths.Count) {
         throw 'Unexpected artifact count in the original receipt.'
     }
@@ -174,7 +184,7 @@ $keyboard = Invoke-ControlSmoke -Name Smoke -Flag '-MovementSandboxSmoke' -Miles
 $gamepad = Invoke-ControlSmoke -Name GamepadSmoke -Flag '-MovementSandboxGamepadSmoke' -Milestones 'MovementSandbox gamepad smoke: (strafe X=|bypass X=|stationary X=)' -ExpectedCount 3
 $verification = [ordered]@{
     schema_version = 3
-    executable = 'Package/Windows/MovementValidation.exe'
+    executable = $launcherPath
     artifacts = $artifacts
     simulated_input = $true
     keyboard_mouse = $keyboard
