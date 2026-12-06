@@ -187,6 +187,8 @@ The original stream receive dispatcher handles an authored completion message th
 
 A guarded selector-361 replay initializes the original heap headers and appends one original destructor to three prior callbacks. It verifies no uninitialized header reads and preserves protected geometry bytes. Later allocation within the reserved span, along with physical rendering and hardware timing, remains open.
 
+The standalone Unreal MovementValidation project builds and passes its Windows UE 5.8.3 headless automation test. An independent checker verifies all 96 synthetic telemetry rows. The first wall block occurs on frame 20 at 76.596 cm and the nonblocking trigger is occupied on frames 16–29. This establishes a repeatable engine-side measurement path for future movement comparisons. Original-game parity and Mac runtime are unverified.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
