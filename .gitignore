@@ -66,3 +66,9 @@
 !/Unreal/MovementValidation/tools/run_validation_mac.py
 !/Unreal/MovementValidation/tools/audit_unreal_analog_input.py
 !/Unreal/MovementValidation/tools/audit_unreal_analog_sweep.py
+!/Unreal/MovementValidation/Config/
+/Unreal/MovementValidation/Config/*
+!/Unreal/MovementValidation/Config/DefaultEngine.ini
+!/Unreal/MovementValidation/Config/DefaultGame.ini
+!/Unreal/MovementValidation/Config/DefaultInput.ini
+!/Unreal/MovementValidation/Package-Sandbox-Windows.ps1

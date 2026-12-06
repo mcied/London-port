@@ -1,0 +1,85 @@
+#requires -Version 5.1
+
+[CmdletBinding()]
+param([string]$EnginePath = 'C:/Program Files/Epic Games/UE_5.8')
+
+$ErrorActionPreference = 'Stop'
+$project = Join-Path $PSScriptRoot 'MovementValidation.uproject'
+$uat = Join-Path $EnginePath 'Engine/Build/BatchFiles/RunUAT.bat'
+if (!(Test-Path -LiteralPath $uat -PathType Leaf)) {
+    throw "Unreal Automation Tool missing at $uat"
+}
+if (Get-Process UnrealEditor*,MovementValidation* -ErrorAction SilentlyContinue) {
+    throw 'Close Unreal and any sandbox instance before packaging.'
+}
+
+$id = '{0}-{1}' -f [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'), [Guid]::NewGuid().ToString('N').Substring(0, 8)
+$run = Join-Path $PSScriptRoot "Saved/SandboxPackage-$id"
+New-Item -ItemType Directory -Path $run -Force | Out-Null
+$stage = Join-Path $run 'Stage'
+$archive = Join-Path $run 'Package'
+$log = Join-Path $run 'BuildCookRun.log'
+Write-Host "Packaging the original sandbox. Run directory $run"
+
+$arguments = @(
+    'BuildCookRun'
+    "-project=$project"
+    '-target=MovementValidation'
+    '-platform=Win64'
+    '-clientconfig=Development'
+    '-map=/Engine/Maps/Entry'
+    '-build'
+    '-cook'
+    '-stage'
+    '-pak'
+    '-archive'
+    "-stagingdirectory=$stage"
+    "-archivedirectory=$archive"
+    '-nocompileeditor'
+    '-nocompileuat'
+    '-ubtargs=-NoUBA'
+    '-nop4'
+    '-unattended'
+    '-utf8output'
+)
+& $uat @arguments | Tee-Object -FilePath $log
+if ($LASTEXITCODE -ne 0) {
+    throw "Unreal packaging failed with exit code $LASTEXITCODE. See $log"
+}
+$executable = Join-Path $archive 'Windows/MovementValidation.exe'
+if (!(Test-Path -LiteralPath $executable -PathType Leaf)) {
+    throw "Expected staged executable missing at $executable"
+}
+
+$smoke = Join-Path $run 'Smoke'
+New-Item -ItemType Directory -Path $smoke | Out-Null
+$smokeLog = Join-Path $smoke 'Standalone.log'
+$smokeArguments = @(
+    '-unattended'
+    '-windowed'
+    '-RenderOffscreen'
+    '-ResX=960'
+    '-ResY=540'
+    '-nosplash'
+    '-UseFixedTimeStep'
+    '-fps=60'
+    '-seconds=5'
+    '-MovementSandboxSmoke'
+    ('-UserDir="{0}"' -f $smoke)
+    ('-abslog="{0}"' -f $smokeLog)
+)
+$process = Start-Process -FilePath $executable -WorkingDirectory (Split-Path -Parent $executable) -ArgumentList $smokeArguments -WindowStyle Hidden -PassThru
+if (!$process.WaitForExit(90000)) {
+    $process.Kill($true)
+    $process.WaitForExit()
+    throw "Packaged sandbox timed out. See $smokeLog"
+}
+if ($process.ExitCode -ne 0 -or !(Test-Path -LiteralPath $smokeLog -PathType Leaf)) {
+    throw "Packaged sandbox did not exit cleanly with a log. See $smokeLog"
+}
+if ((Select-String -LiteralPath $smokeLog -Pattern 'Assertion failed|Fatal error|LogTemp: Error: MovementSandbox' -Quiet) -or
+    !(Select-String -LiteralPath $smokeLog -Pattern 'MovementSandbox smoke: reset X=.*; passed' -Quiet)) {
+    throw "Packaged control smoke failed. See $smokeLog"
+}
+Write-Host "Packaged wall and reset smoke passed. Log $smokeLog"
+Write-Output $executable

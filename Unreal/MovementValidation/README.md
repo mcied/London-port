@@ -2,6 +2,18 @@
 
 This standalone Unreal Engine 5.8 C++ project runs eleven automation tests with in-memory geometry. It needs no content assets.
 
+## Play the controls sandbox
+
+The sandbox builds one room from Unreal's stock cubes. Walk with WASD or the gamepad's left stick, look with the mouse, and press R to reset. Move forward from the start to reach the central barrier, then use either side to go around.
+
+On Windows, build, cook and verify in a fresh `Saved/SandboxPackage-*` directory:
+
+```powershell
+.\Package-Sandbox-Windows.ps1
+```
+
+The script prints the packaged executable path after it starts in an isolated directory, presses forward through the native controller input path, stops at the wall and resets. That check uses simulated key events. Run the executable without arguments for the interactive room. Use the regular move and reset controls to check a keyboard or gamepad.
+
 ## Run the Windows suite
 
 From this directory, use PowerShell with Unreal Engine 5.8 and the Visual Studio C++ toolchain installed.
