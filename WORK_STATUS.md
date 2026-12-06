@@ -161,6 +161,8 @@ The authored portal movement now continues through original fourth-frame present
 
 The relocated fifth frame restores the entity cache from 361 to 360 at original 0x1684A8, before movement. All three pad controls resolve resident cell 360 through the original lookup and commit the same first-step actor coordinates. Separate original interrupt tests distinguish one-, two-, and three-tick wakes and catch-up. With corrected pool setup, the longer mode0 replay validates through frame 480 and observes a second periodic cleanup at frame 478. Frame 481 stops on a research-harness assertion under investigation.
 
+With identical neutral pad input, original one-, two-, and three-tick wakes advance the relocated actor animation to 4.5, 5.0, and 5.5 and produce distinct XYZ. The near and farther portal placements both select camera cell 360 and publish [360, 361] without loader calls or resident-slot writes. Authored camera selector 361 changes the visible list while the actor stays in 360. The frame-481 stop is the replay fixture's backing limit. Independent original allocator controls verify the predicted 4,472-byte growth request and the fit, partial, recycled-tail, and retry paths.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
