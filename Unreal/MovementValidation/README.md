@@ -14,6 +14,14 @@ On Windows, build, cook and verify in a fresh `Saved/SandboxPackage-*` directory
 
 The script prints the packaged executable path after a native controller smoke test in an isolated directory. Simulated input moves the pawn into the wall, backs it away, checks for drift after release, turns the camera, and resets the pawn and heading. A separate simulated left-stick run strafes around the central barrier, passes it, and stops after release. The verification receipt records SHA-256 hashes for the launcher, game executable, debug symbols, cooked data and smoke log. Run the executable without arguments for an interactive keyboard or gamepad check.
 
+To check a saved package against its receipt and replay both input tests, pass its run directory. Replay logs are written to a fresh local directory under Saved.
+
+```powershell
+.\Package-Sandbox-Windows.ps1 -ExistingPackageRun 'D:/handoff/SandboxPackage-EXAMPLE'
+```
+
+Add `-VerifyOnly` to check the eight package file hashes and the two original log hashes without launching the package. This works with the schema 3 receipt that contains the separate keyboard and gamepad runs. For a handoff, keep the Package, Smoke and GamepadSmoke directories alongside verification.json. Verify the package origin separately if you intend to run it.
+
 ## Run the Windows suite
 
 From this directory, use PowerShell with Unreal Engine 5.8 and the Visual Studio C++ toolchain installed.

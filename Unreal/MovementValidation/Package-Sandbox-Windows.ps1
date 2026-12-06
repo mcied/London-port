@@ -1,52 +1,72 @@
 #requires -Version 5.1
 
-[CmdletBinding()]
-param([string]$EnginePath = 'C:/Program Files/Epic Games/UE_5.8')
+[CmdletBinding(DefaultParameterSetName = 'Build')]
+param(
+    [Parameter(ParameterSetName = 'Build')]
+    [string]$EnginePath = 'C:/Program Files/Epic Games/UE_5.8',
+
+    [Parameter(Mandatory, ParameterSetName = 'Existing')]
+    [string]$ExistingPackageRun,
+
+    [Parameter(ParameterSetName = 'Existing')]
+    [switch]$VerifyOnly
+)
 
 $ErrorActionPreference = 'Stop'
-$project = Join-Path $PSScriptRoot 'MovementValidation.uproject'
-$uat = Join-Path $EnginePath 'Engine/Build/BatchFiles/RunUAT.bat'
-if (!(Test-Path -LiteralPath $uat -PathType Leaf)) {
-    throw "Unreal Automation Tool missing at $uat"
-}
-if (Get-Process UnrealEditor*,MovementValidation* -ErrorAction SilentlyContinue) {
-    throw 'Close Unreal and any sandbox instance before packaging.'
+if (!$VerifyOnly -and (Get-Process UnrealEditor*,MovementValidation* -ErrorAction SilentlyContinue)) {
+    throw 'Close Unreal and any sandbox instance before running package smoke tests.'
 }
 
 $id = '{0}-{1}' -f [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'), [Guid]::NewGuid().ToString('N').Substring(0, 8)
-$run = Join-Path $PSScriptRoot "Saved/SandboxPackage-$id"
-New-Item -ItemType Directory -Path $run -Force | Out-Null
-$stage = Join-Path $run 'Stage'
-$archive = Join-Path $run 'Package'
-$log = Join-Path $run 'BuildCookRun.log'
-Write-Host "Packaging the original sandbox. Run directory $run"
+if ($ExistingPackageRun) {
+    $packageRun = (Resolve-Path -LiteralPath $ExistingPackageRun).Path
+    $run = Join-Path $PSScriptRoot "Saved/SandboxReplay-$id"
+    $original = Get-Content -LiteralPath (Join-Path $packageRun 'verification.json') -Raw | ConvertFrom-Json
+    if ($original.schema_version -ne 3 -or $original.simulated_input -ne $true) {
+        throw 'Expected an existing sandbox package with a schema 3 verification receipt.'
+    }
+} else {
+    $project = Join-Path $PSScriptRoot 'MovementValidation.uproject'
+    $uat = Join-Path $EnginePath 'Engine/Build/BatchFiles/RunUAT.bat'
+    if (!(Test-Path -LiteralPath $uat -PathType Leaf)) {
+        throw "Unreal Automation Tool missing at $uat"
+    }
 
-$arguments = @(
-    'BuildCookRun'
-    "-project=$project"
-    '-target=MovementValidation'
-    '-platform=Win64'
-    '-clientconfig=Development'
-    '-map=/Engine/Maps/Entry'
-    '-build'
-    '-cook'
-    '-stage'
-    '-pak'
-    '-archive'
-    "-stagingdirectory=$stage"
-    "-archivedirectory=$archive"
-    '-nocompileeditor'
-    '-nocompileuat'
-    '-ubtargs=-NoUBA'
-    '-nop4'
-    '-unattended'
-    '-utf8output'
-)
-& $uat @arguments | Tee-Object -FilePath $log
-if ($LASTEXITCODE -ne 0) {
-    throw "Unreal packaging failed with exit code $LASTEXITCODE. See $log"
+    $run = Join-Path $PSScriptRoot "Saved/SandboxPackage-$id"
+    $packageRun = $run
+    New-Item -ItemType Directory -Path $run | Out-Null
+    $stage = Join-Path $run 'Stage'
+    $archive = Join-Path $run 'Package'
+    $log = Join-Path $run 'BuildCookRun.log'
+    Write-Host "Packaging the original sandbox. Run directory $run"
+
+    $arguments = @(
+        'BuildCookRun'
+        "-project=$project"
+        '-target=MovementValidation'
+        '-platform=Win64'
+        '-clientconfig=Development'
+        '-map=/Engine/Maps/Entry'
+        '-build'
+        '-cook'
+        '-stage'
+        '-pak'
+        '-archive'
+        "-stagingdirectory=$stage"
+        "-archivedirectory=$archive"
+        '-nocompileeditor'
+        '-nocompileuat'
+        '-ubtargs=-NoUBA'
+        '-nop4'
+        '-unattended'
+        '-utf8output'
+    )
+    & $uat @arguments | Tee-Object -FilePath $log
+    if ($LASTEXITCODE -ne 0) {
+        throw "Unreal packaging failed with exit code $LASTEXITCODE. See $log"
+    }
 }
-$executable = Join-Path $archive 'Windows/MovementValidation.exe'
+$executable = Join-Path $packageRun 'Package/Windows/MovementValidation.exe'
 $artifactPaths = @(
     'Package/Windows/MovementValidation.exe'
     'Package/Windows/MovementValidation/Binaries/Win64/MovementValidation.exe'
@@ -58,7 +78,7 @@ $artifactPaths = @(
     'Package/Windows/MovementValidation/Content/Paks/global.utoc'
 )
 $artifacts = @(foreach ($relativePath in $artifactPaths) {
-    $item = Get-Item -LiteralPath (Join-Path $run $relativePath)
+    $item = Get-Item -LiteralPath (Join-Path $packageRun $relativePath)
     if ($item.PSIsContainer -or $item.Length -le 0) {
         throw "Expected a nonempty package file at $($item.FullName)"
     }
@@ -68,6 +88,37 @@ $artifacts = @(foreach ($relativePath in $artifactPaths) {
         sha256 = (Get-FileHash -LiteralPath $item.FullName).Hash.ToLowerInvariant()
     }
 })
+
+if ($ExistingPackageRun) {
+    if (@($original.artifacts).Count -ne $artifactPaths.Count) {
+        throw 'Unexpected artifact count in the original receipt.'
+    }
+    foreach ($artifact in $artifacts) {
+        $expected = @($original.artifacts | Where-Object { $_.path -ceq $artifact.path })
+        if ($expected.Count -ne 1 -or $expected[0].bytes -ne $artifact.bytes -or $expected[0].sha256 -ne $artifact.sha256) {
+            throw "Artifact does not match the original receipt: $($artifact.path)"
+        }
+    }
+
+    $logChecks = @(
+        @{ control = $original.keyboard_mouse; path = 'Smoke/Standalone.log' }
+        @{ control = $original.gamepad; path = 'GamepadSmoke/Standalone.log' }
+    )
+    foreach ($check in $logChecks) {
+        $originalLog = Join-Path $packageRun $check.path
+        if ($check.control.log -cne $check.path -or $check.control.exit_code -ne 0 -or
+            (Get-FileHash -LiteralPath $originalLog).Hash -ne $check.control.log_sha256) {
+            throw "Original smoke log does not match the receipt: $($check.path)"
+        }
+    }
+
+    if ($VerifyOnly) {
+        Write-Output "Verified eight package files and two smoke logs in $packageRun"
+        return
+    }
+
+    New-Item -ItemType Directory -Path $run | Out-Null
+}
 
 function Invoke-ControlSmoke {
     param(
@@ -121,12 +172,18 @@ function Invoke-ControlSmoke {
 
 $keyboard = Invoke-ControlSmoke -Name Smoke -Flag '-MovementSandboxSmoke' -Milestones 'MovementSandbox smoke: (wall contact|reverse X=|stationary X=|reset X=)' -ExpectedCount 4
 $gamepad = Invoke-ControlSmoke -Name GamepadSmoke -Flag '-MovementSandboxGamepadSmoke' -Milestones 'MovementSandbox gamepad smoke: (strafe X=|bypass X=|stationary X=)' -ExpectedCount 3
-[ordered]@{
+$verification = [ordered]@{
     schema_version = 3
     executable = 'Package/Windows/MovementValidation.exe'
     artifacts = $artifacts
     simulated_input = $true
     keyboard_mouse = $keyboard
     gamepad = $gamepad
-} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $run 'verification.json') -Encoding UTF8
+}
+if ($ExistingPackageRun) {
+    $verification['original_package_run'] = $packageRun
+}
+$receipt = Join-Path $run 'verification.json'
+$verification | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $receipt -Encoding UTF8
+Write-Host "Verification receipt $receipt"
 Write-Output $executable
