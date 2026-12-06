@@ -60,3 +60,4 @@
 !/Unreal/MovementValidation/tools/audit_unreal_angled_contact.py
 !/Unreal/MovementValidation/tools/audit_unreal_offset_origin.py
 !/Unreal/MovementValidation/tools/verify_validation_run.py
+!/Unreal/MovementValidation/tools/compare_validation_runs.py

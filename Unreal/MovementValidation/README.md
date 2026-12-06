@@ -106,3 +106,11 @@ With Python 3.10 or later, run the following from the testbed directory. Pass th
     python tools/verify_validation_run.py Saved/ValidationRun-EXAMPLE
 
 The verifier checks all seven automation results and audits all 608 telemetry rows. It also verifies the hashes in verification.json when present. The manual macOS run can be checked with the same command. The verifier prints JSON on success and exits nonzero on missing or invalid data. It leaves the saved run untouched.
+
+## Compare two saved runs
+
+Run from the testbed directory with both completed Unreal suite outputs available.
+
+    python tools/compare_validation_runs.py PATH_TO_BASELINE_RUN PATH_TO_CANDIDATE_RUN
+
+Both runs must first pass the saved-run verifier. The JSON identifies every difference beyond tolerance by test, scenario, frame and CSV column. Comparisons use exact numeric equality by default. Use `--position-tolerance-cm`, `--time-tolerance-s` and `--unitless-tolerance` to set independently justified absolute tolerances for numeric fields. Normal tolerances apply per component. Hit fractions are unitless and event flags must match exactly. The command exits 0 for a match, 1 for differences beyond tolerance and 2 for invalid input. Use this command with two runs of the same Unreal fixtures.
