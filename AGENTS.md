@@ -1,6 +1,6 @@
 # Agent instructions
 
-Read WORK_STATUS.md, SETUP.md and AI_COLLABORATION.md before editing. Check open issues and pull requests to see who owns related work. Use the shared default branch as the baseline after the initial handoff is merged. Until then, branch from docs/project-handoff.
+Read WORK_STATUS.md, SETUP.md and AI_COLLABORATION.md before editing. Check open issues and pull requests to see who owns related work. Branch from the current shared main unless the task explicitly depends on work under review.
 
 Work on a named branch per task. Before changing a map, Blueprint or other binary, agree on one owner. Do not edit someone else's branch without coordination. Review changes before merging.
 
