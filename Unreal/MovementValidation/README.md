@@ -1,6 +1,6 @@
 # Movement Validation
 
-This standalone Unreal Engine 5.8 C++ project runs ten automation tests with in-memory geometry. It needs no content assets.
+This standalone Unreal Engine 5.8 C++ project runs eleven automation tests with in-memory geometry. It needs no content assets.
 
 ## Run the Windows suite
 
@@ -16,7 +16,7 @@ Use `-EnginePath` if Unreal is installed elsewhere. Use `-SkipBuild` to run an a
 .\Run-Validation.ps1 -EnginePath 'D:/Epic Games/UE_5.8' -SkipBuild
 ```
 
-Each run saves its log and CSVs in a new `Saved/ValidationRun-*` directory. The runner prints the path to `verification.json` after checking all ten test results and recording each CSV's row count and SHA-256. A failed build, missing test result, or missing telemetry stops the runner with an error.
+Each run saves its log and CSVs in a new `Saved/ValidationRun-*` directory. The runner prints the path to `verification.json` after checking all eleven test results and recording each CSV's row count and SHA-256. A failed build, missing test result, or missing telemetry stops the runner with an error.
 
 ## Run on macOS
 
@@ -42,6 +42,7 @@ The runner's orchestration was tested on Windows with controlled build and edito
 | `MovementValidation.Collision.InitialOverlap` | `initial_overlap_telemetry.csv` | 2 |
 | `MovementValidation.Collision.ObliqueSlide` | `oblique_slide_telemetry.csv` | 1 |
 | `MovementValidation.Collision.AnalogInput` | `analog_input_telemetry.csv` | 10 |
+| `MovementValidation.Collision.AnalogSweep` | `analog_sweep_telemetry.csv` | 30 |
 
 Each run preserves its own output and uses the same receipt format as the Windows runner.
 
@@ -95,7 +96,7 @@ With Python 3.10 or later, run the following from the testbed directory. Pass th
 
     python tools/verify_validation_run.py Saved/ValidationRun-EXAMPLE
 
-The verifier checks all ten automation results and audits all 621 current telemetry rows. It also recognizes the earlier four- through seven-test suites and the nine-test suite. It also verifies the hashes in verification.json when present. The manual macOS run can be checked with the same command. The verifier prints JSON on success and exits nonzero on missing or invalid data. It leaves the saved run untouched.
+The verifier checks all eleven automation results and audits all 651 current telemetry rows. It also recognizes the earlier four- through seven-test suites and the nine- and ten-test suites. It also verifies the hashes in verification.json when present. The manual macOS run can be checked with the same command. The verifier prints JSON on success and exits nonzero on missing or invalid data. It leaves the saved run untouched.
 
 ## Compare two saved runs
 
@@ -114,3 +115,7 @@ Both runs must first pass the saved-run verifier and use the same fixtures. The 
 ## Analog input to pawn movement
 
 `MovementValidation.Collision.AnalogInput` delivers ten authored gamepad axis events through Unreal's legacy player input stack. The fixture applies a 0.2 dead zone, consumes the bound axis from a possessed pawn, and uses the consumed amount to move the pawn. The CSV records submitted, raw, processed and consumed values alongside pre/post X. The control covers small inputs, sustained partial input, full input, reversal and release in open space. It starts at the Unreal input event and uses a test movement step.
+
+## Analog input through a native swept tick
+
+`MovementValidation.Collision.AnalogSweep` submits an authored axis event to Unreal's input stack immediately before each scratch-world tick. The possessed pawn consumes that input in its native tick and moves with a collision sweep. The wall first blocks on step 21. Neutral input on step 23 leaves position unchanged and reports a clear result. Reversing backs away from the wall, then forward motion blocks again on step 28. The 30 samples in `analog_sweep_telemetry.csv` include the submitted, processed and consumed axis, received tick duration, position and hit result.

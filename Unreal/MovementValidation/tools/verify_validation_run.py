@@ -8,6 +8,7 @@ import re
 
 import audit_unreal_angled_contact
 import audit_unreal_analog_input
+import audit_unreal_analog_sweep
 import audit_unreal_directional_plane
 import audit_unreal_initial_overlap
 import audit_unreal_movement_validation
@@ -28,9 +29,10 @@ SUITE = (
     ("InitialOverlap", "initial_overlap_telemetry.csv", 2, audit_unreal_initial_overlap.audit),
     ("ObliqueSlide", "oblique_slide_telemetry.csv", 1, audit_unreal_oblique_slide.audit),
     ("AnalogInput", "analog_input_telemetry.csv", 10, audit_unreal_analog_input.audit),
+    ("AnalogSweep", "analog_sweep_telemetry.csv", 30, audit_unreal_analog_sweep.audit),
 )
 PREFIX = "MovementValidation.Collision."
-VALID_SUITE_SIZES = (4, 5, 6, 7, 9, 10)
+VALID_SUITE_SIZES = (4, 5, 6, 7, 9, 10, 11)
 RESULT = re.compile(
     r"LogAutomationController: Display: Test Completed\. Result=\{([^}]+)\} "
     r"Name=\{[^}]+\} Path=\{(" + re.escape(PREFIX) + r"[^}]+)\}"

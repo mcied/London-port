@@ -25,7 +25,8 @@ void AMovementWorldTickProbe::Tick(float DeltaSeconds)
     constexpr double Speed = 240.0;
     const FVector Before = GetActorLocation();
     Sample = {Sample.Count + 1, DeltaSeconds, GetWorld()->GetTimeSeconds(), Before.X};
-    SetActorLocation(Before + FVector(Speed * DeltaSeconds, 0.0, 0.0), true, &Sample.Hit);
+    Sample.AppliedAxis = bUsesMovementInput ? ConsumeMovementInputVector().X : 1.0;
+    SetActorLocation(Before + FVector(Speed * DeltaSeconds * Sample.AppliedAxis, 0.0, 0.0), true, &Sample.Hit);
     Sample.AfterX = GetActorLocation().X;
 }
 

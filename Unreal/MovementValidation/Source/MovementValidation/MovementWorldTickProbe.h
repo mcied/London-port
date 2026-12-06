@@ -11,6 +11,7 @@ struct FMovementWorldTickSample
     double WorldTime = 0.0;
     double BeforeX = 0.0;
     double AfterX = 0.0;
+    double AppliedAxis = 1.0;
     FHitResult Hit;
 };
 
@@ -24,7 +25,9 @@ public:
     virtual void Tick(float DeltaSeconds) override;
 
     const FMovementWorldTickSample& GetSample() const { return Sample; }
+    void EnableMovementInput() { bUsesMovementInput = true; }
 
 private:
     FMovementWorldTickSample Sample;
+    bool bUsesMovementInput = false;
 };

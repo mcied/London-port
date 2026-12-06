@@ -85,6 +85,7 @@ $expected = @(
     @{ Test = 'MovementValidation.Collision.InitialOverlap'; File = 'initial_overlap_telemetry.csv'; Rows = 2 }
     @{ Test = 'MovementValidation.Collision.ObliqueSlide'; File = 'oblique_slide_telemetry.csv'; Rows = 1 }
     @{ Test = 'MovementValidation.Collision.AnalogInput'; File = 'analog_input_telemetry.csv'; Rows = 10 }
+    @{ Test = 'MovementValidation.Collision.AnalogSweep'; File = 'analog_sweep_telemetry.csv'; Rows = 30 }
 )
 $resultPattern = 'LogAutomationController: Display: Test Completed\. Result=\{(?<result>[^}]+)\} Name=\{[^}]+\} Path=\{(?<path>MovementValidation\.Collision\.[^}]+)\}'
 $completions = @(Select-String -LiteralPath $automationLog -Pattern $resultPattern)
