@@ -39,3 +39,6 @@
 !/WORLD_STREAMING_HANDOFF.md
 !/prepare_streaming_inputs.py
 !/streaming_inputs.json
+
+!/REFERENCE_CAPTURE.md
+!/check_capture_repeatability.py
