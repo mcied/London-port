@@ -141,6 +141,8 @@ The bounded cell-360 replay verifies that the movement caller passes the compone
 Continue from this boundary into third-frame geometry using the retained pools. Cell 361 has an independently verified wall fixture for a separate collision control. Qwen can retrieve short read-only instruction ranges locally. Its latest answer correctly identified the delay-slot instruction and reversed the branch condition, which the replay resolved.
 v120 reaches the original third-frame outer wait in 173,838 interpreted instructions. The retained-list reset runs once and the geometry builder is absent on this path. Three pool headers and the geometry bank match before and after. Queue consumer remains 91 while producer wraps to 10. Next verify dispatch and drain across the ring wrap.
 
+The bounded original worker consumes 47 third-frame jobs in ring order, crossing slot 127 to slot 0 and ending at 10/10. The next modeled timer tick selects the retained display descriptor, advances the clock to 104, and reaches the fourth frame entry with frame counter 4.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
