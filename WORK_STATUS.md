@@ -189,6 +189,8 @@ A guarded selector-361 replay initializes the original heap headers and appends 
 
 The standalone Unreal MovementValidation project builds and passes its Windows UE 5.8.3 headless automation test. An independent checker verifies all 96 synthetic telemetry rows. The first wall block occurs on frame 20 at 76.596 cm and the nonblocking trigger is occupied on frames 16–29. This establishes a repeatable engine-side measurement path for future movement comparisons. Original-game parity and Mac runtime are unverified.
 
+A second Windows Unreal automation test verifies separate actor and collision-center crossings across a synthetic plane. The centered control crosses with both at frame 18. The trailing collision center crosses at frame 21 without a wall. With a wall present, the actor origin crosses at frame 18 but the collision center stays on its starting side and first blocks on frame 20. An independent checker verifies all 84 rows, and the earlier 96-row telemetry matches byte for byte on rerun. These are synthetic engine measurements.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
