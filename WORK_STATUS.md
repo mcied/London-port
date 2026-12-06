@@ -143,6 +143,8 @@ v120 reaches the original third-frame outer wait in 173,838 interpreted instruct
 
 The bounded original worker consumes 47 third-frame jobs in ring order, crossing slot 127 to slot 0 and ending at 10/10. The next modeled timer tick selects the retained display descriptor, advances the clock to 104, and reaches the fourth frame entry with frame counter 4.
 
+The bounded fourth-frame replay now reaches original camera entry with two pad controls starting from the same guest state. Neutral accepts phase 0 and held-right accepts phase 2, producing different live actor XYZ. Both advance the animation samples to 4.0 and keep the queue at 10/10. The replay supplies pad and stream replies and one 640-byte heap allocation.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
