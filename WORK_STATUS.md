@@ -147,6 +147,8 @@ The bounded fourth-frame replay now reaches original camera entry with two pad c
 
 The fourth-frame trace confirms original candidate phase stores and the distinct live actor position writes. In a separate authored placement, both sweeps query cells 360 and 361 while retaining cell 360 in the component link. Held-right reaches the verified cell-361 wall at fraction 0.5259164572 and neutral misses. The independent capsule calculation agrees within 0.001 source units along the sweep.
 
+The original adjacent-cell wall slide agrees with the independent response within 0.000353 source units. A separate neutral fourth-frame presentation reaches the outer wait with the geometry bank unchanged. The original worker drains slots 10 through 56, and the next modeled timer tick reuses the first display descriptor and reaches fifth-frame entry at clock 105.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
