@@ -47,9 +47,27 @@ if ($LASTEXITCODE -ne 0) {
     throw "Unreal packaging failed with exit code $LASTEXITCODE. See $log"
 }
 $executable = Join-Path $archive 'Windows/MovementValidation.exe'
-if (!(Test-Path -LiteralPath $executable -PathType Leaf)) {
-    throw "Expected staged executable missing at $executable"
-}
+$artifactPaths = @(
+    'Package/Windows/MovementValidation.exe'
+    'Package/Windows/MovementValidation/Binaries/Win64/MovementValidation.exe'
+    'Package/Windows/MovementValidation/Binaries/Win64/MovementValidation.pdb'
+    'Package/Windows/MovementValidation/Content/Paks/MovementValidation-Windows.pak'
+    'Package/Windows/MovementValidation/Content/Paks/MovementValidation-Windows.ucas'
+    'Package/Windows/MovementValidation/Content/Paks/MovementValidation-Windows.utoc'
+    'Package/Windows/MovementValidation/Content/Paks/global.ucas'
+    'Package/Windows/MovementValidation/Content/Paks/global.utoc'
+)
+$artifacts = @(foreach ($relativePath in $artifactPaths) {
+    $item = Get-Item -LiteralPath (Join-Path $run $relativePath)
+    if ($item.PSIsContainer -or $item.Length -le 0) {
+        throw "Expected a nonempty package file at $($item.FullName)"
+    }
+    [ordered]@{
+        path = $relativePath
+        bytes = $item.Length
+        sha256 = (Get-FileHash -LiteralPath $item.FullName).Hash.ToLowerInvariant()
+    }
+})
 
 $smoke = Join-Path $run 'Smoke'
 New-Item -ItemType Directory -Path $smoke | Out-Null
@@ -86,9 +104,9 @@ if ($checks.Count -ne 4) {
     throw "Expected exactly four packaged control milestones. See $smokeLog"
 }
 [ordered]@{
-    schema_version = 1
+    schema_version = 2
     executable = 'Package/Windows/MovementValidation.exe'
-    executable_sha256 = (Get-FileHash -LiteralPath $executable).Hash.ToLowerInvariant()
+    artifacts = $artifacts
     log = 'Smoke/Standalone.log'
     log_sha256 = (Get-FileHash -LiteralPath $smokeLog).Hash.ToLowerInvariant()
     observations = @($checks | ForEach-Object { $_.Line })
