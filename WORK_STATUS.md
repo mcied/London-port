@@ -193,6 +193,8 @@ A second Windows Unreal automation test verifies separate actor and collision-ce
 
 The Windows Unreal movement validation suite now passes three tests. The new diagonal plane test independently verifies 84 telemetry rows in forward, reverse and tangential motion. Actor and box center cross at frames 18 and 21 forward, and 11 and 8 in reverse. Neither crosses during tangential motion. Earlier telemetry matches byte for byte on rerun. A local capture procedure maps the original PS2 frame, pad, sweep, and position checkpoints for a future independent runtime comparison.
 
+The Windows Unreal movement suite passes four tests. The latest synthetic test records 192 samples from native pawn ticks driven by Unreal world ticks at authored fixed and mixed intervals. Both free paths move 192 cm in 0.8 seconds. Both wall paths first block on step 20, with resting positions of 76.596 cm and 76.798 cm. All 58 blocking-step fractions match the installed Unreal sweep pullback calculation within 0.000002. The three earlier telemetry files reproduced byte for byte.
+
 The local workbench keeps the trace receipts, source snapshots and prototype assets. The shared checkout carries the conclusions and the authored inspection tools. It does not reproduce the local prototype scenes.
 
 ## Next handoff
